@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>AgentMark: copy for your agent</title>
+<link rel="stylesheet" href="copy.css">
+</head>
+<body>
+  <header>
+    <button id="copy" class="primary" autofocus>Copy notes and screenshot</button>
+    <button id="text">Text only</button>
+    <button id="image">Image only</button>
+    <span id="status"></span>
+  </header>
+  <p class="why">This page has no clipboard access (it isn't https or localhost), so the copy happens here.</p>
+  <img id="shot" alt="Screenshot with the numbered marks">
+  <pre id="prompt"></pre>
+  <script src="copy.js"></script>
+</body>
+</html>
