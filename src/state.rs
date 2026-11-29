@@ -54,9 +54,20 @@ pub struct Config {
     pub submit_sends: Option<bool>,
     /// The most characters of page text (a selection, a page) passed on.
     pub max_chars: Option<usize>,
+    /// Screenshots older than this many days are deleted (default 7).
+    pub shots_keep_days: Option<u64>,
+    /// Screenshots take at most this many MB together; the oldest go first (default 500).
+    pub shots_max_mb: Option<u64>,
 }
 
 pub const DEFAULT_MAX_CHARS: usize = 20_000;
+
+/// How long screenshots are kept, and how much room they may take.
+#[derive(Debug, Clone, Copy)]
+pub struct Keep {
+    pub max_age: std::time::Duration,
+    pub max_bytes: u64,
+}
 
 impl Config {
     pub fn load() -> R<Config> {
@@ -69,6 +80,12 @@ impl Config {
     }
     pub fn max_chars(&self) -> usize {
         self.max_chars.unwrap_or(DEFAULT_MAX_CHARS)
+    }
+    pub fn keep(&self) -> Keep {
+        Keep {
+            max_age: std::time::Duration::from_secs(self.shots_keep_days.unwrap_or(7) * 24 * 3600),
+            max_bytes: self.shots_max_mb.unwrap_or(500) * 1024 * 1024,
+        }
     }
 }
 

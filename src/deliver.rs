@@ -3,12 +3,11 @@
 
 use crate::R;
 use crate::herdr::{self, Host};
-use crate::state::{self, Config};
+use crate::state::{self, Config, Keep};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const SHOTS_KEPT: usize = 40;
 /// A whole page is saved in parts: one tall image would be scaled down past reading, or
 /// refused (8000 px is a common limit). Agents see an image at about 1500-2000 px on its
 /// long side, so a part is two screens of a short window but never more than one of a tall
@@ -53,15 +52,16 @@ pub fn annotations(host: Host, target: &str, v: &Value, shot: Option<Shot>, cfg:
         let part_h = if whole { (part_css(num(&vp["h"])) * scale).max(1.0) as usize } else { img.h };
         let mut parts = Vec::new();
         for (top, png) in split(&img, part_h)? {
-            let path = herdr::readable_path(host, target, &save_shot_in(&shots_dir(), &png)?)?;
+            let path = herdr::readable_path(host, target, &save_shot_in(&shots_dir(), &png, cfg.keep())?)?;
             let (y0, y1) = (origin.1 + top as f64 / scale, origin.1 + (top + part_h).min(img.h) as f64 / scale);
             parts.push((path, y0.round(), y1.round()));
         }
         for (n, crop) in area_crops(v, &img, origin, scale).unwrap_or_default() {
-            crops.push((n, herdr::readable_path(host, target, &save_shot_in(&shots_dir(), &crop)?)?));
+            crops.push((n, herdr::readable_path(host, target, &save_shot_in(&shots_dir(), &crop, cfg.keep())?)?));
         }
         saved = Some(Saved { parts, whole });
     }
+    let v = &with_step_shots(v, &shots_dir(), |p| herdr::readable_path(host, target, p))?;
     let text = annotation_prompt(v, saved.as_ref(), &crops, cfg.max_chars());
     herdr::prompt(host, target, &text, cfg.submit_sends.unwrap_or(false))
 }
@@ -72,7 +72,7 @@ fn num(x: &Value) -> f64 {
 
 /// A plain screenshot, as a file the agent reads.
 pub fn screenshot(host: Host, target: &str, url: &str, png: &[u8], cfg: &Config) -> R<bool> {
-    let path = herdr::readable_path(host, target, &save_shot_in(&shots_dir(), png)?)?;
+    let path = herdr::readable_path(host, target, &save_shot_in(&shots_dir(), png, cfg.keep())?)?;
     let text = format!("[AgentMark] screenshot of {url}: {path} (read the image file to view it)");
     herdr::prompt(host, target, &text, cfg.submit_sends.unwrap_or(false))
 }
@@ -167,7 +167,9 @@ fn recorded(v: &Value) -> String {
     if !steps.is_empty() {
         out.push_str("\nSteps the user took on the page before sending, in order:\n");
         for (i, s) in steps.iter().enumerate() {
-            out.push_str(&format!("  {}. {}\n", i + 1, s.as_str().unwrap_or_default()));
+            let text = s.as_str().or_else(|| s["text"].as_str()).unwrap_or_default();
+            let shot = s["shot"].as_str().map(|p| format!(" (screenshot: {p})")).unwrap_or_default();
+            out.push_str(&format!("  {}. {text}{shot}\n", i + 1));
         }
     }
     let console = list("console");
@@ -193,6 +195,14 @@ fn recorded(v: &Value) -> String {
             let count = r["count"].as_u64().filter(|&n| n > 1).map(|n| format!(" (x{n})")).unwrap_or_default();
             out.push_str(&format!("  {method}{} -> {status}{what}{count}{}\n", g("url"), elsewhere(r)));
         }
+    }
+    let others = list("requests_elsewhere");
+    if !others.is_empty() {
+        let total: u64 = others.iter().filter_map(|o| o["count"].as_u64()).sum();
+        let hosts: Vec<String> = others.iter().take(5).map(|o| format!("{} x{}", o["host"].as_str().unwrap_or_default(), o["count"])).collect();
+        let more = if others.len() > 5 { ", ..." } else { "" };
+        let header = if requests.is_empty() { "\nFailed requests:\n" } else { "" };
+        out.push_str(&format!("{header}  (left out: {total} to other sites, mostly analytics and ads: {}{more})\n", hosts.join(", ")));
     }
     out
 }
@@ -246,6 +256,9 @@ pub fn annotation_prompt(v: &Value, shot: Option<&Saved>, crops: &[(u64, String)
                 _ => "element",
             };
             out.push_str(&format!("   {label}: {}\n", element_line(el)));
+            if let Some(loc) = el["locator"].as_str().filter(|l| !l.is_empty()) {
+                out.push_str(&format!("   locator: {loc}\n"));
+            }
             if let Some(code) = code_line(el) {
                 out.push_str(&format!("   code: {code}\n"));
             }
@@ -364,8 +377,27 @@ pub fn shots_dir() -> PathBuf {
     state::state_dir().join("shots")
 }
 
-/// Save a PNG under `dir`, keeping only the newest `SHOTS_KEPT`.
-pub fn save_shot_in(dir: &Path, png: &[u8]) -> R<PathBuf> {
+/// A screenshot taken during a recording (a page it went to), kept until the recording is
+/// sent. Returns its path, for the step it belongs to.
+pub fn page_shot(png: &[u8], cfg: &Config) -> R<PathBuf> {
+    save_shot_in(&shots_dir(), png, cfg.keep())
+}
+
+/// The steps' screenshots, as paths the agent can read (copied to its machine if need be).
+/// Only files in the shots folder: a step can't name any other file.
+fn with_step_shots(v: &Value, dir: &Path, readable: impl Fn(&Path) -> R<String>) -> R<Value> {
+    let mut v = v.clone();
+    for step in v["steps"].as_array_mut().into_iter().flatten() {
+        let Some(p) = step.get("shot").and_then(Value::as_str).map(PathBuf::from) else { continue };
+        let ours = p.parent() == Some(dir) && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("shot-") && n.ends_with(".png"));
+        step["shot"] = if ours && p.is_file() { Value::String(readable(&p)?) } else { Value::Null };
+    }
+    Ok(v)
+}
+
+/// Save a PNG under `dir`, then delete what's too old, and the oldest while they all take
+/// more room than allowed. The new one stays, whatever its size.
+pub fn save_shot_in(dir: &Path, png: &[u8], keep: Keep) -> R<PathBuf> {
     std::fs::create_dir_all(dir)?;
     let mut ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
     // Several shots in one go (an annotation's areas) mustn't share a name.
@@ -374,14 +406,23 @@ pub fn save_shot_in(dir: &Path, png: &[u8]) -> R<PathBuf> {
     }
     let path = dir.join(format!("shot-{ms:015}.png"));
     std::fs::write(&path, png)?;
-    let mut shots: Vec<PathBuf> = std::fs::read_dir(dir)?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("shot-") && n.ends_with(".png")))
+    let now = SystemTime::now();
+    // Named by time, so sorting by name puts the oldest first.
+    let mut shots: Vec<(PathBuf, u64, SystemTime)> = std::fs::read_dir(dir)?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with("shot-") && n.ends_with(".png")))
+        .filter_map(|e| e.metadata().ok().map(|m| (e.path(), m.len(), m.modified().unwrap_or(now))))
         .collect();
     shots.sort();
-    let excess = shots.len().saturating_sub(SHOTS_KEPT);
-    for old in &shots[..excess] {
-        let _ = std::fs::remove_file(old);
+    let mut total: u64 = shots.iter().map(|s| s.1).sum();
+    for (p, len, modified) in &shots {
+        if *p == path {
+            continue;
+        }
+        let old = now.duration_since(*modified).unwrap_or_default() > keep.max_age;
+        if (old || total > keep.max_bytes) && std::fs::remove_file(p).is_ok() {
+            total -= len;
+        }
     }
     Ok(path)
 }
@@ -490,7 +531,29 @@ mod tests {
         assert!(t.contains("  GET http://x/log?… -> failed network error (x24)\n"));
         assert!(t.contains("  POST http://x/api -> 500 (on http://x/cart)\n"));
         assert!(t.contains("  error (on http://x/cart): boom\n"));
+        let mut v = v.clone();
+        v["requests_elsewhere"] = json!([{ "host": "play.google.com", "count": 8 }, { "host": "ads.example", "count": 2 }]);
+        assert!(annotation_prompt(&v, None, &[], 20000).contains("  (left out: 10 to other sites, mostly analytics and ads: play.google.com x8, ads.example x2)\n"));
         assert!(!t.contains("annotation"));
+    }
+
+    #[test]
+    fn steps_carry_their_screenshots_and_nothing_else() {
+        let dir = std::env::temp_dir().join(format!("agentmark-steps-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let shot = dir.join("shot-000000000000001.png");
+        std::fs::write(&shot, b"png").unwrap();
+        let v = json!({ "url": "http://x/", "items": [], "viewport": {}, "steps": [
+            "clicked link \"Next\"",
+            { "text": "opened http://x/2", "shot": shot.display().to_string() },
+            { "text": "went to http://x/3", "shot": "/etc/passwd" },
+        ]});
+        let v = with_step_shots(&v, &dir, |p| Ok(format!("remote:{}", p.file_name().unwrap().to_str().unwrap()))).unwrap();
+        assert_eq!(v["steps"][1]["shot"], "remote:shot-000000000000001.png");
+        assert!(v["steps"][2]["shot"].is_null(), "a file outside the shots folder isn't sent");
+        let t = annotation_prompt(&v, None, &[], 20000);
+        assert!(t.contains("  1. clicked link \"Next\"\n  2. opened http://x/2 (screenshot: remote:shot-000000000000001.png)\n  3. went to http://x/3\n"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -503,7 +566,7 @@ mod tests {
     #[test]
     fn whole_page_parts_code_style_and_recording_are_described() {
         let el = json!({ "tag": "button", "id": "buy", "classes": "", "role": "", "name": "", "selector": "#buy", "text": "Buy",
-            "testid": "data-testid=\"buy\"", "style": "font 16px/24px 600 Inter · color #ffffff",
+            "testid": "data-testid=\"buy\"", "locator": "getByTestId(\"buy\")", "style": "font 16px/24px 600 Inter · color #ffffff",
             "source": { "framework": "React", "components": ["App", "Cart", "BuyButton"], "file": "src/BuyButton.tsx:12:5" }, "rect": {} });
         let mut item = el.clone();
         item["n"] = json!(1);
@@ -518,7 +581,7 @@ mod tests {
         let shot = Saved { parts: vec![("/s/p1.png".into(), 0.0, 100.0), ("/s/p2.png".into(), 100.0, 120.0)], whole: true };
         let t = annotation_prompt(&v, Some(&shot), &[], 20000);
         assert!(t.contains("Screenshot of the whole page with the user's numbered marks, boxes, arrows and drawings, in 2 parts from top to bottom (read the image files to view them):\n  1. /s/p1.png (page y 0-100)\n  2. /s/p2.png (page y 100-120)\n"));
-        assert!(t.contains("   element: <button#buy>  data-testid=\"buy\"  selector: #buy\n   code: React · App › Cart › BuyButton · src/BuyButton.tsx:12:5\n   text: \"Buy\"\n   style: font 16px/24px 600 Inter · color #ffffff\n"));
+        assert!(t.contains("   element: <button#buy>  data-testid=\"buy\"  selector: #buy\n   locator: getByTestId(\"buy\")\n   code: React · App › Cart › BuyButton · src/BuyButton.tsx:12:5\n   text: \"Buy\"\n   style: font 16px/24px 600 Inter · color #ffffff\n"));
         assert!(t.contains("\nSteps the user took on the page before sending, in order:\n  1. clicked <a> \"Cart\"  selector: #cart\n  2. set <input#qty> to \"2\"\n"));
         assert!(t.contains("\nConsole errors and warnings:\n  error (x3): TypeError: x is undefined\n          at add (cart.js:3:1)\n"));
         assert!(t.contains("\nFailed requests:\n  POST http://x/api/cart -> 500 Internal Server Error\n  GET http://x/a.js -> failed\n"));
@@ -539,11 +602,16 @@ mod tests {
     #[test]
     fn screenshots_are_pruned_to_the_newest() {
         let dir = std::env::temp_dir().join(format!("agentmark-shots-{}", std::process::id()));
-        let mut last = PathBuf::new();
-        for _ in 0..SHOTS_KEPT + 3 {
-            last = save_shot_in(&dir, b"png").unwrap();
-        }
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), SHOTS_KEPT);
+        // 10 bytes each, room for 30: the oldest go.
+        let keep = Keep { max_age: std::time::Duration::from_secs(3600), max_bytes: 30 };
+        let saved: Vec<PathBuf> = (0..5).map(|_| save_shot_in(&dir, b"0123456789", keep).unwrap()).collect();
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
+        assert!(!saved[1].exists() && saved[2].exists());
+        // Too old: everything but the new one goes, whatever the room.
+        let keep = Keep { max_age: std::time::Duration::ZERO, max_bytes: u64::MAX };
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let last = save_shot_in(&dir, b"0123456789", keep).unwrap();
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         assert!(last.exists());
         std::fs::remove_dir_all(dir).unwrap();
     }

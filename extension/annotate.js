@@ -26,6 +26,11 @@
         parts.unshift("#" + CSS.escape(e.id));
         break;
       }
+      const tid = e.getAttribute("data-testid");
+      if (tid && document.querySelectorAll(`[data-testid="${CSS.escape(tid)}"]`).length === 1) {
+        parts.unshift(`[data-testid="${CSS.escape(tid)}"]`);
+        break;
+      }
       const tag = e.tagName.toLowerCase();
       const sibs = e.parentElement ? [...e.parentElement.children].filter((c) => c.tagName === e.tagName) : [];
       parts.unshift(sibs.length > 1 ? `${tag}:nth-of-type(${sibs.indexOf(e) + 1})` : tag);
@@ -86,6 +91,63 @@
     const [k, v] = [...t.attributes].map((a) => [a.name, a.value]).find(([k]) => /^data-(testid|test-id|test|cy|qa)$/.test(k));
     return clean(`${k}="${v}"`, 100);
   };
+  // Finding an element again the way Playwright tests do, by role and accessible name or by
+  // test id: "td:nth-of-type(2) > div > div > a" breaks with the page and can't be searched
+  // for in the code, 'link "setup.rs"' can. The CSS path stays as a fallback.
+  const INPUT_ROLES = { button: "button", submit: "button", reset: "button", image: "button", checkbox: "checkbox", radio: "radio",
+    range: "slider", number: "spinbutton", search: "searchbox", email: "textbox", tel: "textbox", text: "textbox", url: "textbox", "": "textbox" };
+  const TAG_ROLES = { button: "button", summary: "button", textarea: "textbox", h1: "heading", h2: "heading", h3: "heading", h4: "heading",
+    h5: "heading", h6: "heading", nav: "navigation", main: "main", dialog: "dialog", option: "option", progress: "progressbar" };
+  const roleOf = (el) => {
+    const explicit = el.getAttribute("role");
+    if (explicit) return explicit.trim().split(/\s+/)[0];
+    const tag = el.tagName.toLowerCase();
+    if (tag === "a" || tag === "area") return el.hasAttribute("href") ? "link" : null;
+    if (tag === "input") return INPUT_ROLES[(el.getAttribute("type") || "").toLowerCase()] ?? null;
+    if (tag === "select") return el.multiple || el.size > 1 ? "listbox" : "combobox";
+    if (tag === "img") return el.getAttribute("alt") === "" ? null : "img";
+    if (el.isContentEditable && el === el.closest("[contenteditable]")) return "textbox";
+    return TAG_ROLES[tag] ?? null;
+  };
+  // Roles whose name comes from their content (accname); the others only from labels.
+  const NAMED_BY_CONTENT = /^(button|link|heading|tab|menuitem|menuitemcheckbox|menuitemradio|option|checkbox|radio|switch|treeitem|cell|row|columnheader|tooltip)$/;
+  const nameOf = (el, role) => {
+    const by = el.getAttribute("aria-labelledby");
+    if (by) {
+      const t = by.split(/\s+/).map((id) => document.getElementById(id)?.innerText ?? "").join(" ");
+      if (t.trim()) return clean(t, 120);
+    }
+    const label = el.getAttribute("aria-label") || el.labels?.[0]?.innerText || (el.tagName === "IMG" ? el.getAttribute("alt") : "");
+    if (label) return clean(label, 120);
+    if (role && NAMED_BY_CONTENT.test(role)) {
+      const t = el.tagName === "INPUT" ? el.value : el.innerText;
+      if (clean(t, 121).length && clean(t, 121).length <= 120) return clean(t, 120);
+    }
+    return clean(el.getAttribute("title") || el.getAttribute("placeholder") || "", 120);
+  };
+  const visible = (e) => (e.checkVisibility ? e.checkVisibility() : e.getClientRects().length > 0);
+  const CANDIDATES = "a,area,button,input,select,textarea,summary,h1,h2,h3,h4,h5,h6,img,nav,main,dialog,option,progress,[role],[contenteditable]";
+  const ordinal = (i) => {
+    const n = i + 1, teen = n % 100 >= 11 && n % 100 <= 13;
+    return n + (teen ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th");
+  };
+  // { what: 'button "Save"', locator: 'getByRole("button", { name: "Save", exact: true })' },
+  // or null when the element has neither a role nor a test id.
+  const locate = (el) => {
+    const q = JSON.stringify;
+    const tid = el.getAttribute("data-testid");
+    const role = roleOf(el);
+    const name = role ? nameOf(el, role) : "";
+    let what = role ? `${role}${name ? ` ${q(name)}` : ""}` : `<${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}>`;
+    if (tid) what += ` [data-testid=${q(tid)}]`;
+    if (tid && document.querySelectorAll(`[data-testid="${CSS.escape(tid)}"]`).length === 1) return { what, locator: `getByTestId(${q(tid)})` };
+    if (!role) return null;
+    const same = [...document.querySelectorAll(CANDIDATES)].filter((e) => roleOf(e) === role && visible(e) && nameOf(e, role) === name);
+    const base = `getByRole(${q(role)}${name ? `, { name: ${q(name)}, exact: true }` : ""})`;
+    const i = same.indexOf(el);
+    if (same.length <= 1 || i < 0) return { what, locator: base };
+    return { what: `${what} (the ${ordinal(i)} of ${same.length})`, locator: `${base}.nth(${i})` };
+  };
   const describe = (el) => ({
     tag: el.tagName.toLowerCase(),
     id: el.id || "",
@@ -96,19 +158,16 @@
     text: clean(el.innerText || el.value || "", 300),
     rect: pageRect(el.getBoundingClientRect()),
     testid: testid(el),
+    locator: locate(el)?.locator ?? "",
     style: styleOf(el),
   });
-  // What a step acted on, the way the user would say it, and where it is.
-  const short = (el) => {
-    const field = /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName);
-    const label = el.getAttribute("aria-label") || (field ? el.labels?.[0]?.innerText || el.getAttribute("placeholder") || el.getAttribute("name") : el.innerText) || el.getAttribute("title") || "";
-    const d = { tag: el.tagName.toLowerCase(), id: el.id, label: clean(label, 50) };
-    return [`<${d.tag}${d.id ? "#" + d.id : ""}>${d.label ? ` "${d.label}"` : ""}`, `selector: ${selector(el)}`];
-  };
-  // One line for a step: "clicked <button#add> "Add to cart"  selector: #add".
+  // One line for a step: 'clicked link "setup.rs"', with its role and name an agent turns
+  // into getByRole(); a CSS path only for what has no role ('clicked <canvas#cv> at …').
   const did = (verb, el, after = "") => {
-    const [what, where] = short(el);
-    return `${verb} ${what}${after}  ${where}`;
+    const found = locate(el);
+    if (found) return `${verb} ${found.what}${after}`;
+    const label = clean(el.innerText || el.getAttribute("title") || "", 50);
+    return `${verb} <${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}>${label ? ` ${JSON.stringify(label)}` : ""}${after}  selector: ${selector(el)}`;
   };
 
   // A run left over from before the extension reloaded lives in a world we can't reach;
@@ -242,10 +301,38 @@
     list.push(x);
     if (list.length > max) list.shift();
   };
+  let syncTimer = 0;
+  const syncSoon = () => {
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(sync, 300);
+  };
+  // Each step is { text, shot? }; returns it, so it can still change (a count, a screenshot).
   const step = (text) => {
-    keep(steps, text, 80);
+    const entry = { text };
+    keep(steps, entry, 80);
     showRec();
     sync();
+    return entry;
+  };
+  const restep = (entry, text) => {
+    entry.text = text;
+    syncSoon();
+  };
+  // A screenshot of each page the recording reaches (the agent sees the flow, not just the
+  // end), saved by the herdr plugin; the step keeps its path. At most this many.
+  const MAX_PAGE_SHOTS = 15;
+  const pageShot = async (entry) => {
+    if (steps.filter((s) => s.shot).length >= MAX_PAGE_SHOTS) return;
+    await new Promise((r) => setTimeout(r, 800)); // let the page draw
+    if (!recording || finished || capturing || !host.isConnected) return;
+    host.style.visibility = "hidden";
+    await frames(2);
+    const res = await api.runtime.sendMessage({ agentmark: "page-shot" }).catch(() => null);
+    host.style.visibility = "";
+    if (res?.path) {
+      entry.shot = res.path;
+      sync();
+    }
   };
   const onLog = (e) => {
     let r;
@@ -308,7 +395,7 @@
     ink.setAttribute("viewBox", `${scrollX} ${scrollY} ${innerWidth} ${innerHeight}`);
     if (location.href !== lastHref) {
       lastHref = location.href;
-      if (recording && !tool) step(`went to ${location.href}`);
+      if (recording && !tool) pageShot(step(`went to ${location.href}`));
     }
     // Numbers stay on screen for marks scrolled away, except in a whole-page screenshot.
     const edge = capturing ? -Infinity : 2;
@@ -527,13 +614,20 @@
   };
   // A click on a field says nothing; what's put in it is recorded on change.
   const FIELD = /^(INPUT|SELECT|TEXTAREA)$/;
+  const CLICKABLE = "a[href],button,summary,label,input,select,textarea,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=checkbox],[role=radio],[role=switch],[role=option],[role=treeitem],[role=combobox]";
   const onClick = (e) => {
     if (ours(e)) return;
     if (recording && !tool && e.isTrusted && e.target instanceof Element && !skipClick) {
-      const t = e.target.closest("a,button,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],summary,label,input,select,textarea");
+      const t = e.target.closest(CLICKABLE);
       const surface = !t && surfaceOf(e);
       if (surface) step(did("clicked", surface, spotText(surface, spot(surface, e))));
-      else if (!t || !FIELD.test(t.tagName) || /^(button|submit|reset|image)$/.test(t.type)) step(did("clicked", t || e.target));
+      else if (t) {
+        if (!FIELD.test(t.tagName) || /^(button|submit|reset|image)$/.test(t.type)) step(did("clicked", t));
+      } else {
+        // Not a control: worth a step only if the page shows it can be clicked.
+        const c = e.target.closest("[onclick],[tabindex]:not([tabindex='-1'])") || (getComputedStyle(e.target).cursor === "pointer" ? e.target : null);
+        if (c) step(did("clicked", c));
+      }
     }
     skipClick = false;
     block(e);
@@ -565,12 +659,31 @@
     else v = JSON.stringify(clean(t.value, 80));
     step(did("set", t, ` to ${v}`));
   };
+  // Keys while recording: the page gets them all (Esc, letters an app uses as shortcuts)
+  // and each becomes a step; a key held or pressed again is one step with a count.
+  let lastKey = null; // { combo, n, t, entry }
+  const keyStep = (e) => {
+    if (/^(Shift|Control|Alt|Meta|CapsLock|Fn|Dead|Unidentified|Process)$/.test(e.key)) return;
+    const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.metaKey && "Cmd", e.shiftKey && e.key.length > 1 && "Shift"].filter(Boolean);
+    const combo = [...mods, e.key === " " ? "Space" : e.key].join("+");
+    const now = Date.now();
+    if (lastKey && lastKey.combo === combo && now - lastKey.t < 1500 && steps[steps.length - 1] === lastKey.entry) {
+      lastKey.n++;
+      lastKey.t = now;
+      return restep(lastKey.entry, `pressed ${combo} (x${lastKey.n})`);
+    }
+    lastKey = { combo, n: 1, t: now, entry: step(`pressed ${combo}`) };
+  };
   const onKey = (e) => {
-    if (e.isTrusted && recording && !tool && typing(e) && e.key === "Enter" && !e.shiftKey) step(did("pressed Enter in", e.composedPath()[0]));
-    if (!e.isTrusted || (!tool && typing(e))) return;
     // The shadow root is closed, so composedPath() from window stops at the host.
     const inEditor = !!editing && root.activeElement === area;
     const mod = e.metaKey || e.ctrlKey;
+    if (e.isTrusted && recording && !tool && !inEditor && !(mod && e.key === "Enter")) {
+      if (!typing(e)) keyStep(e);
+      else if (e.key === "Enter" && !e.shiftKey) step(did("pressed Enter in", e.composedPath()[0]));
+      return;
+    }
+    if (!e.isTrusted || (!tool && typing(e))) return;
     if (e.key === "Enter" && mod) {
       e.preventDefault();
       if (editing) save();
@@ -586,7 +699,7 @@
       undo();
     } else if (!inEditor && !mod && !e.altKey && e.key.toLowerCase() === "s") {
       e.preventDefault();
-      setRecording(!recording);
+      toggleRecord();
     } else if (!inEditor && !mod && !e.altKey && KEYS[e.key.toLowerCase()]) {
       e.preventDefault();
       setTool(KEYS[e.key.toLowerCase()]);
@@ -614,7 +727,16 @@
     remove(item);
   });
   root.querySelectorAll(".tools button").forEach((b) => b.addEventListener("click", (e) => e.isTrusted && setTool(tool === b.dataset.tool ? null : b.dataset.tool)));
-  recordBtn.addEventListener("click", (e) => e.isTrusted && setRecording(!recording));
+  const toggleRecord = () => {
+    setRecording(!recording);
+    if (recording) pageShot(step(`started recording on ${location.href}`));
+  };
+  recordBtn.addEventListener("click", (e) => {
+    if (!e.isTrusted) return;
+    // Off the button, so Space and Enter go to the page rather than stop the recording.
+    recordBtn.blur();
+    toggleRecord();
+  });
 
   const opts = { capture: true };
   // Pointer events drive it: blocking pointerdown stops the page's compatibility mouse
@@ -626,10 +748,31 @@
     ["keydown", onKey], ["change", onChange],
   ];
   for (const [t, f] of evs) addEventListener(t, f, opts);
+  // The wheel on a canvas, map or image (zooming a 3D view): one step per gesture, with
+  // where it started and how far it went. Passive: the page scrolls as usual.
+  let lastWheel = null; // { el, dir, px, t, at, entry }
+  const onWheel = (e) => {
+    if (!recording || tool || !e.isTrusted || ours(e)) return;
+    const surface = surfaceOf(e);
+    if (!surface) return;
+    const dir = e.ctrlKey ? (e.deltaY < 0 ? "pinched to zoom in" : "pinched to zoom out") : `turned the wheel ${e.deltaY < 0 ? "up" : "down"}`;
+    const now = Date.now();
+    const w = lastWheel;
+    if (w && w.el === surface && w.dir === dir && now - w.t < 800 && steps[steps.length - 1] === w.entry) {
+      w.px += Math.abs(e.deltaY);
+      w.t = now;
+      return restep(w.entry, did(dir + " on", surface, `${spotText(surface, w.at)}, ${Math.round(w.px)} px`));
+    }
+    const at = spot(surface, e);
+    lastWheel = { el: surface, dir, px: Math.abs(e.deltaY), t: now, at, entry: step(did(dir + " on", surface, `${spotText(surface, at)}, ${Math.round(Math.abs(e.deltaY))} px`)) };
+  };
+  const wheelOpts = { capture: true, passive: true };
+  addEventListener("wheel", onWheel, wheelOpts);
 
   const cleanup = () => {
     cancelAnimationFrame(raf);
     for (const [t, f] of evs) removeEventListener(t, f, opts);
+    removeEventListener("wheel", onWheel, wheelOpts);
     document.removeEventListener("agentmark:console", onLog);
     document.removeEventListener("agentmark:request", onLog);
     host.remove();
@@ -678,7 +821,8 @@
         const src = found?.sources?.[i + 1];
         if (src) (a.kind === "element" ? a : a.element ?? {}).source = src;
       });
-      Object.assign(annotation, { steps: [...steps], console: groupConsole(logs.console), requests: groupRequests([...(found?.early ?? []), ...logs.requests]) });
+      const requests = groupRequests([...(found?.early ?? []), ...logs.requests]);
+      Object.assign(annotation, { steps: [...steps], console: groupConsole(logs.console), requests: requests.near, requests_elsewhere: requests.elsewhere });
       // The whole page when asked, or when a mark is out of view; a failed capture still sends the notes.
       const page = whole.checked || items.some(outOfView) ? await capturePage() : null;
       const shot = page ? null : await shoot();
@@ -706,11 +850,27 @@
     }
     return out.slice(-30);
   };
+  // A site, roughly: the last two parts of the host name (three for co.uk and the like).
+  const siteOf = (u) => {
+    try {
+      const parts = new URL(u).hostname.split(".");
+      const n = parts.length > 2 && /^(co|com|net|org|gov|ac|edu)$/.test(parts[parts.length - 2]) && parts[parts.length - 1].length === 2 ? 3 : 2;
+      return parts.slice(-n).join(".");
+    } catch {
+      return "";
+    }
+  };
   // The same request failing again and again (analytics an ad blocker stops, a poll) is one
-  // line with a count; the query, which differs each time, is cut.
+  // line with a count; the query, which differs each time, is cut. Failures on other sites
+  // than the page's are only counted, by host: mostly trackers, rarely the bug.
   const groupRequests = (list) => {
-    const out = new Map();
+    const out = new Map(), elsewhere = new Map();
     for (const { method, url, status, what, page } of list) {
+      if (siteOf(url) && siteOf(page || location.href) && siteOf(url) !== siteOf(page || location.href)) {
+        const host = (() => { try { return new URL(url).hostname; } catch { return String(url); } })();
+        elsewhere.set(host, (elsewhere.get(host) ?? 0) + 1);
+        continue;
+      }
       const base = String(url).split(/[?#]/)[0];
       const key = `${method} ${base} ${status} ${what} ${page}`;
       const g = out.get(key);
@@ -719,7 +879,7 @@
         if (g.url !== url) g.url = base + (String(url).length > base.length ? "?…" : "");
       } else out.set(key, { method, url: String(url).slice(0, 300), status, what: String(what ?? "").slice(0, 120), page, count: 1 });
     }
-    return [...out.values()].slice(-30);
+    return { near: [...out.values()].slice(-30), elsewhere: [...elsewhere].map(([host, count]) => ({ host, count })).sort((a, b) => b.count - a.count) };
   };
   const frames = (n) => new Promise((r) => {
     const f = () => (--n > 0 ? requestAnimationFrame(f) : r());
@@ -779,7 +939,7 @@
     lastHref = location.href;
     setRecording(true);
     // Here, not in background.js: Firefox doesn't tell it the tab's address.
-    step(`opened ${location.href}`);
+    pageShot(step(`opened ${location.href}`));
   }, () => {});
   setTool(null);
   raf = requestAnimationFrame(tick);

@@ -31,6 +31,7 @@ The agent gets the notes as text and the screenshot as a file, so it can see the
 For each mark the agent gets the tag, label, selector, text and page position. Each boxed area also comes as its own cropped screenshot.
 For elements it also gets:
 
+- **a locator** it can search for and use in a test, the way Playwright finds elements: by test id or by role and name (`getByRole("button", { name: "Save", exact: true })`), rather than a CSS path that breaks with the page;
 - **where it is in the code**, when the page runs in development: component and source file for React, Vue, Svelte and Angular, and from dev plugins that write the source into the page (react-dev-inspector, vite-plugin-vue-inspector, Astro);
 - **the main styles**: font, color, background, padding, margin, border, radius, layout;
 - the test id (`data-testid` and similar), if there is one.
@@ -67,12 +68,16 @@ The right-click menu can also send things with no marks: the selected text, a li
 
 ### Reporting a bug
 
-Press **● Record steps** (or **S**) and use the page to show what goes wrong; press it again to stop. Recording follows you through links and page loads in the same tab: AgentMark opens again on each new page and carries on, so the agent gets the whole flow. While it records, AgentMark notes:
+Press **● Record steps** (or **S**) and use the page to show what goes wrong; press the button again to stop. Recording follows you through links and page loads in the same tab: AgentMark opens again on each new page and carries on, so the agent gets the whole flow. While it records, AgentMark notes:
 
-- clicks, what you put in fields (never passwords), Enter in a field, every page you go to;
-- on a canvas, SVG, image or video, where: the point you clicked, or where a drag started and ended (turning a 3D view, panning a map), in CSS px and in the canvas's own pixels.
+- clicks on what can be clicked (buttons, links, fields, anything the page shows as clickable), named the way you see them: `clicked button "Add to cart"`, `clicked link "Go to cart"`;
+- what you put in fields (never passwords), Enter in a field, every page you go to, with **a screenshot of each page** (up to 15) so the agent sees the flow, not only the end;
+- the keys you press outside fields (Esc, the arrows, an app's shortcuts), a key pressed again being one step with a count;
+- on a canvas, SVG, image or video, where: the point you clicked, where a drag started and ended (turning a 3D view, panning a map), or how far you turned the wheel, in CSS px and in the canvas's own pixels.
 
-From the moment you open AgentMark, with or without Record, it also notes the page's **console errors and warnings** and the **requests that fail** (4xx, 5xx, network errors), each with the page it happened on. Chrome also reports the ones that failed before AgentMark was there. The same request failing over and over (analytics an ad blocker stops) is one line with a count.
+While recording, every key goes to the page, Esc and AgentMark's own letters included: stop with the button, or pick a tool, which stops it too.
+
+From the moment you open AgentMark, with or without Record, it also notes the page's **console errors and warnings** and the **requests that fail** (4xx, 5xx, network errors), each with the page it happened on. Chrome also reports the ones that failed before AgentMark was there. The same request failing over and over is one line with a count, and failures on other sites than the page's (mostly analytics and ads an ad blocker stops) are only counted, by host.
 
 So: open AgentMark, Record, do what breaks the page, mark what's wrong if you like, Send. A recording alone can be sent, with no marks. The toolbar shows what has been recorded; **Clear** starts over. Picking a tool, sending or closing AgentMark stops recording.
 
@@ -191,12 +196,14 @@ On Chrome, install the extension from the release zip: the host accepts only the
 ```toml
 submit_sends = true   # submit right away instead of leaving the text in the prompt (herdr desktop, macOS)
 max_chars = 20000     # cap on page text passed on (selection, page)
+shots_keep_days = 7   # screenshots older than this are deleted
+shots_max_mb = 500    # and together they take at most this much room; the oldest go first
 ```
 
 ## Privacy
 
 The extension makes no network requests. Data goes only to the local plugin, and only when you press Send.
-The plugin keeps the last 40 screenshots in `~/.local/state/herdr/plugins/agentmark/shots`.
+The plugin keeps screenshots in `~/.local/state/herdr/plugins/agentmark/shots` for 7 days and up to 500 MB, deleting the oldest first (see Settings). Copies made on another machine, for an agent running there, are herdr's to keep.
 
 What AgentMark records (steps, field values except passwords, console messages, failed requests) stays in the browser until you send it: in the tab, and while Record is on in the extension's memory for that tab, so it can carry on on the next page. Sending, closing AgentMark, **Clear** or closing the tab throws it away.
 To see the console and the requests it adds a small recorder to the page when you open AgentMark there, and to each page it opens while recording. It stays until the page reloads, and only AgentMark reads it.

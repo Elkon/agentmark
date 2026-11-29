@@ -48,6 +48,8 @@ pub fn write_msg(w: &mut impl Write, v: &Value) -> R<()> {
 #[serde(rename_all = "lowercase")]
 enum Kind {
     Annotations,
+    /// A screenshot to keep for a recording's step; the reply names the file.
+    Shot,
     Screenshot,
     Selection,
     Link,
@@ -85,10 +87,21 @@ fn png_of(data_url: Option<&str>) -> R<Vec<u8>> {
     Ok(base64::engine::general_purpose::STANDARD.decode(data)?)
 }
 
-/// Check the request, find the agent, deliver. Returns the agent and whether it was submitted.
-fn handle(msg: Value, cfg: &Config) -> R<(String, bool)> {
+/// Check the request, find the agent, deliver. Returns the reply.
+fn handle(msg: Value, cfg: &Config) -> R<Value> {
     let req: Request = serde_json::from_value(msg).map_err(|e| format!("bad request from the extension: {e}"))?;
+    if let Kind::Shot = req.kind {
+        let path = deliver::page_shot(&png_of(req.data_url.as_deref())?, cfg)?;
+        return Ok(json!({ "ok": true, "path": path }));
+    }
+    let (agent, submitted) = deliver_to_agent(req, cfg)?;
+    Ok(json!({ "ok": true, "agent": agent, "submitted": submitted }))
+}
+
+/// Returns the agent and whether it was submitted.
+fn deliver_to_agent(req: Request, cfg: &Config) -> R<(String, bool)> {
     match req.kind {
+        Kind::Shot => Err("not a delivery".into()),
         Kind::Annotations => {
             let v = req.annotation.ok_or("annotations without data")?;
             // Marks, or a recording with no marks.
@@ -155,10 +168,7 @@ pub fn run() -> R<()> {
     let mut stdin = std::io::stdin().lock();
     let mut stdout = std::io::stdout().lock();
     while let Some(msg) = read_msg(&mut stdin)? {
-        let reply = match Config::load().and_then(|cfg| handle(msg, &cfg)) {
-            Ok((agent, submitted)) => json!({ "ok": true, "agent": agent, "submitted": submitted }),
-            Err(e) => json!({ "ok": false, "error": e.to_string() }),
-        };
+        let reply = Config::load().and_then(|cfg| handle(msg, &cfg)).unwrap_or_else(|e| json!({ "ok": false, "error": e.to_string() }));
         write_msg(&mut stdout, &reply)?;
     }
     Ok(())

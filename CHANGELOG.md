@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.2 (2026-11-29)
+
+- **Locators**: each marked element comes with one the agent can search for and use in a test, by test id or by role and name (`getByRole("button", { name: "Save", exact: true })`); steps name what they act on the same way (`clicked link "Go to cart"`). CSS paths only for what has no role.
+- **Less noise in recordings**: clicks on what can't be clicked are left out; failed requests to other sites (analytics, ads) are only counted, by host.
+- **Keys and the wheel**: while recording, keys outside fields (Esc, arrows, an app's shortcuts) go to the page and become steps; the wheel on a canvas, map or image is a step too.
+- **A screenshot of each page** a recording reaches, up to 15, attached to its step.
+- Screenshots are kept for 7 days and up to 500 MB together, both settable (`shots_keep_days`, `shots_max_mb`), instead of the last 40.
+
 ## 0.4.1 (2026-11-29)
 
 - Fixed: in Firefox and LibreWolf, a recording that went on to a new page logged "opened undefined" instead of the page's address.

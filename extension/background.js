@@ -138,6 +138,11 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
     case "rec-sync": // from annotate.js: the recording now, or null when it's over
       recSet(sender.tab.id, msg.state ?? null).then(() => reply(true), () => reply(false));
       return true;
+    case "page-shot": // from annotate.js while recording: keep a screenshot of this page for its step
+      capture(sender.tab.windowId)
+        .then((dataUrl) => api.runtime.sendNativeMessage(HOST, { kind: "shot", url: sender.tab.url ?? "", data_url: dataUrl }))
+        .then((res) => reply(res?.ok ? { path: res.path } : null), () => reply(null));
+      return true;
     case "inspect": // from annotate.js at Send: the marked elements' code, and early failures
       api.scripting.executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId ?? 0] }, world: "MAIN", func: agentmarkInspect, args: [msg.fromLoad] })
         .then(([r]) => reply(r?.result ?? null), () => reply(null));
