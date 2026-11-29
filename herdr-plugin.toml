@@ -1,0 +1,33 @@
+# AgentMark for herdr. The AgentMark browser extension (extension/) sends the notes and the
+# screenshot of a page you marked up; this plugin is the native host that receives them and
+# puts them in the herdr agent you have in view. It does nothing else.
+
+id = "agentmark"
+name = "agentmark"
+version = "0.2.0"
+description = "Mark up a web page in your own browser (Chrome, Firefox, LibreWolf, ...) with the AgentMark extension and send the notes and a screenshot to the herdr agent in view."
+min_herdr_version = "0.9.0"
+platforms = ["macos", "linux"]
+
+[[build]]
+command = ["cargo", "build", "--release"]
+
+# Connects the browsers on this computer to the plugin (their native-messaging folders) and
+# installs herdr desktop's agent picker. Quick, and it only writes what changed.
+[[startup]]
+command = ["./target/release/agentmark", "startup"]
+
+# Opened by a send when the tab in view doesn't show exactly one agent.
+[[panes]]
+id = "picker"
+title = "Send to agent"
+placement = "popup"
+width = "70%"
+height = 14
+command = ["./target/release/agentmark", "picker"]
+
+[[actions]]
+id = "connect"
+title = "AgentMark: connect browsers"
+description = "Let the AgentMark extension reach herdr from every browser on this computer (run it after installing a new browser)."
+command = ["./target/release/agentmark", "connect"]

@@ -1,5 +1,5 @@
-// AgentMark: the user marks the page and writes notes; Copy puts the notes, what they
-// point at and a screenshot with the marks on the clipboard, for any agent. Four tools:
+// AgentMark: the user marks the page and writes notes; Send hands the notes, what they
+// point at and a screenshot with the marks to herdr, for the agent in view. Four tools:
 // - Element (E): click an element and comment on it;
 // - Area (R): drag a box;
 // - Arrow (A): drag an arrow; the element under its head is recorded;
@@ -7,7 +7,7 @@
 //
 // Injected by background.js into the extension's isolated world, after prompt.js: the
 // page's own scripts can't reach these variables, and only trusted (real) input drives
-// it. Element text is page content and is labelled as such in the copied text.
+// it. Element text is page content; herdr labels it as such in what the agent gets.
 (() => {
   if (globalThis.__agentmark) return;
   const api = globalThis.browser ?? chrome;
@@ -60,19 +60,27 @@
     .badge { position: fixed; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: ${INK}; color: #fff;
              font-weight: 700; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 3px rgba(0,0,0,.4);
              pointer-events: auto; cursor: pointer; }
-    .bar { position: fixed; top: 10px; right: 10px; display: flex; gap: 6px; align-items: center;
-           background: #24292f; color: #fff; padding: 6px 8px 6px 8px; border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.35);
-           pointer-events: auto; white-space: nowrap; flex-wrap: wrap; justify-content: flex-end; max-width: calc(100vw - 20px); }
+    .bar { position: fixed; top: 10px; right: 10px; width: 210px; display: flex; flex-direction: column; gap: 8px;
+           background: #24292f; color: #fff; padding: 8px; border-radius: 10px; box-shadow: 0 4px 14px rgba(0,0,0,.35);
+           pointer-events: auto; }
     .toast { position: fixed; top: 10px; right: 10px; max-width: 380px; background: #24292f; color: #fff; padding: 8px 12px;
              border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.35); pointer-events: none; white-space: normal; display: none; }
     .toast b { color: #f0883e; font-weight: 600; }
-    .tools { display: flex; gap: 2px; background: #32383f; border-radius: 7px; padding: 2px; }
-    .tools button { background: transparent; padding: 4px 8px; }
+    .tools { display: flex; flex-direction: column; gap: 2px; }
+    .tools button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: transparent; padding: 6px 8px; }
+    .tools button:hover { background: #32383f; }
     .tools button.on { background: #f0883e; color: #1f2328; }
-    .label { padding: 0 4px; color: #d0d7de; }
+    .tools .ico { width: 16px; text-align: center; }
+    .tools kbd { margin-left: auto; font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; color: #8c959f;
+                 border: 1px solid #424a53; border-radius: 4px; padding: 0 5px; }
+    .tools button.on kbd { color: #1f2328; border-color: rgba(31,35,40,.35); }
+    .actions { display: flex; gap: 6px; border-top: 1px solid #32383f; padding-top: 8px; }
+    .actions .send { flex: 1; }
+    .tip { color: #8c959f; font-size: 12px; line-height: 1.4; }
     button { border: 0; border-radius: 6px; padding: 5px 10px; cursor: pointer; background: #424a53; color: #fff; }
     button.primary { background: #1f883d; }
-    button.primary:disabled { background: #424a53; color: #8c959f; cursor: default; }
+    button:hover { filter: brightness(1.12); }
+    button:disabled, button.primary:disabled { background: #424a53; color: #8c959f; cursor: default; filter: none; }
     .edit { position: fixed; width: 340px; background: #fff; color: #1f2328; border-radius: 8px; padding: 8px;
             box-shadow: 0 6px 20px rgba(0,0,0,.35); pointer-events: auto; display: none; }
     .edit .head { font-weight: 600; margin-bottom: 6px; color: ${INK}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -95,17 +103,18 @@
     <path d="M0 0 L10 5 L0 10 z" fill="${INK}"/></marker></defs><g class="shapes"></g></svg>
     <div class="hover"></div><div class="marks"></div></div>
   <div class="bar"><div class="tools">
-      <button data-tool="element" title="Element (E): click an element">⬚ Element</button>
-      <button data-tool="area" title="Area (R): drag a box, sent as its own screenshot">▭ Area</button>
-      <button data-tool="arrow" title="Arrow (A): drag from where to where">↗ Arrow</button>
-      <button data-tool="draw" title="Draw (D): freehand">✎ Draw</button>
-    </div><span class="label"></span>
-    <button class="undo" title="Undo (Ctrl/Cmd+Z)">↶</button><button class="primary send" disabled title="Copy notes and screenshot (Ctrl/Cmd+Enter)">Copy</button><button class="cancel" title="Close (Esc)">Cancel</button></div>
+      <button data-tool="element" title="Click an element"><span class="ico">⬚</span>Element<kbd>E</kbd></button>
+      <button data-tool="area" title="Drag a box, sent as its own screenshot"><span class="ico">▭</span>Area<kbd>R</kbd></button>
+      <button data-tool="arrow" title="Drag from where to where"><span class="ico">↗</span>Arrow<kbd>A</kbd></button>
+      <button data-tool="draw" title="Draw freehand"><span class="ico">✎</span>Draw<kbd>D</kbd></button>
+    </div>
+    <div class="actions"><button class="undo" title="Undo the last mark (Ctrl/Cmd+Z)" disabled>Undo</button><button class="primary send" disabled title="Send notes and screenshot to the herdr agent in view (Ctrl/Cmd+Enter)">Send</button><button class="cancel" title="Close (Esc)">Cancel</button></div>
+    <div class="tip"></div></div>
   <div class="toast"></div>
   <div class="edit"><div class="head"></div><textarea placeholder="What should change here?"></textarea>
     <div class="row"><span class="hint">Enter saves · Shift+Enter: new line</span><button class="del">Remove</button><button class="primary save">Save</button></div></div>`;
   const $ = (s) => root.querySelector(s);
-  const hover = $(".hover"), marks = $(".marks"), bar = $(".bar"), label = $(".label"), sendBtn = $(".send"), toast = $(".toast");
+  const hover = $(".hover"), marks = $(".marks"), bar = $(".bar"), tip = $(".tip"), sendBtn = $(".send"), undoBtn = $(".undo"), toast = $(".toast");
   const ink = $("svg.ink"), shapes = $(".shapes");
   const edit = $(".edit"), head = $(".edit .head"), area = $("textarea");
   document.documentElement.append(host);
@@ -129,14 +138,18 @@
     document.documentElement.style.cursor = !t || t === "element" ? cursor0 : "crosshair";
     relabel();
   };
-  const HELP = { null: "pick a tool", element: "click an element", area: "drag a box", arrow: "drag an arrow", draw: "draw freehand" };
+  const HELP = {
+    null: "Pick a tool to start. Until then, the page works as usual.",
+    element: "Click an element, then write what should change.",
+    area: "Drag a box around part of the page.",
+    arrow: "Drag from where to where.",
+    draw: "Draw freehand, then click its number to add a note.",
+  };
   const relabel = () => {
     const n = items.length;
-    // Short, so the bar stays on one line; the tool's hint is in the label's tooltip.
-    label.textContent = n ? `${n} note${n > 1 ? "s" : ""}` : HELP[tool];
-    label.title = HELP[tool];
-    sendBtn.disabled = n === 0;
-    sendBtn.textContent = n ? `Copy ${n}` : "Copy";
+    tip.textContent = HELP[tool] + (n ? " Click a number to edit its note." : "");
+    sendBtn.disabled = undoBtn.disabled = n === 0;
+    sendBtn.textContent = n ? `Send ${n}` : "Send";
     items.forEach((it, i) => (it.badge.textContent = String(i + 1)));
   };
   const place = (node, r) => Object.assign(node.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
@@ -367,7 +380,7 @@
     if (e.key === "Enter" && mod) {
       e.preventDefault();
       if (editing) save();
-      if (items.length) finish("copy");
+      if (items.length) finish("send");
     } else if (inEditor && e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       save();
@@ -386,9 +399,9 @@
     e.stopPropagation();
     e.stopImmediatePropagation();
   };
-  sendBtn.addEventListener("click", (e) => e.isTrusted && (save(), items.length && finish("copy")));
+  sendBtn.addEventListener("click", (e) => e.isTrusted && (save(), items.length && finish("send")));
   $(".cancel").addEventListener("click", (e) => e.isTrusted && finish("cancel"));
-  $(".undo").addEventListener("click", (e) => e.isTrusted && undo());
+  undoBtn.addEventListener("click", (e) => e.isTrusted && undo());
   $(".save").addEventListener("click", (e) => e.isTrusted && save());
   $(".del").addEventListener("click", (e) => {
     if (!e.isTrusted || !editing) return;
@@ -423,11 +436,6 @@
     toast.style.display = "block";
     setTimeout(cleanup, ms);
   };
-  const toBlob = (dataUrl) => {
-    const [head, b64] = dataUrl.split(",");
-    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-    return new Blob([bytes], { type: head.slice(5).split(";")[0] });
-  };
   let finished = false;
   const finish = (how) => {
     if (finished) return;
@@ -439,41 +447,27 @@
     edit.style.display = "none";
     hover.style.display = "none";
     document.documentElement.style.cursor = cursor0;
-    const text = globalThis.agentmarkPrompt({
+    const annotation = {
       url: location.href,
       title: document.title,
       viewport: { w: innerWidth, h: innerHeight, scroll_x: Math.round(scrollX), scroll_y: Math.round(scrollY) },
       items: items.map((it, i) => ({ n: i + 1, comment: it.comment, ...it.info })),
-    });
-    const shotUrl = (async () => {
+    };
+    const esc = (s) => String(s).replace(/[<&]/g, (c) => (c === "<" ? "&lt;" : "&amp;"));
+    (async () => {
       // Two frames, so the page is painted without the toolbar before the capture.
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const res = await api.runtime.sendMessage({ agentmark: "capture" });
-      if (!res?.dataUrl) throw new Error(res?.error || "no screenshot");
-      return res.dataUrl;
+      // A failed capture still sends the notes.
+      const shot = await api.runtime.sendMessage({ agentmark: "capture" }).catch(() => null);
+      root.querySelector(".layer").style.display = "none";
+      toast.innerHTML = "Sending to herdr… If it asks which agent, pick one there.";
+      toast.style.display = "block";
+      // herdr may ask which agent first, when the view shows more than one.
+      const res = await api.runtime.sendMessage({ agentmark: "send", annotation, dataUrl: shot?.dataUrl }).catch((e) => ({ error: e?.message ?? String(e) }));
+      const what = `${items.length === 1 ? "the note" : `${items.length} notes`}${shot?.dataUrl ? " and the screenshot" : " (no screenshot)"}`;
+      if (res?.ok) say(`Sent ${what} to <b>${esc(res.agent)}</b>.`, 2500);
+      else say(`Not sent: ${esc(res?.error || "no reply")}`, 9000);
     })();
-    // clipboard.write must start inside the click (or key press) that asked for it; the
-    // screenshot follows as a promise. Pages that aren't https or localhost have no
-    // clipboard API: the extension's own copy window takes over there.
-    const copied = (async () => {
-      if (!isSecureContext || !navigator.clipboard?.write || typeof ClipboardItem === "undefined") throw new Error("no clipboard here");
-      await navigator.clipboard.write([
-        new ClipboardItem({ "text/plain": new Blob([text], { type: "text/plain" }), "image/png": shotUrl.then(toBlob) }),
-      ]);
-    })();
-    copied.then(
-      () => say("Copied the <b>notes</b> and the <b>screenshot</b>. Paste the notes as text; paste again as an image where the agent takes one (Claude Code: Ctrl+V)."),
-      async () => {
-        const dataUrl = await shotUrl.catch(() => null);
-        root.querySelector(".layer").style.display = "none";
-        try {
-          await api.runtime.sendMessage({ agentmark: "review", text, dataUrl });
-          cleanup();
-        } catch (e) {
-          say(`Could not copy: ${String(e?.message ?? e).replace(/[<&]/g, "")}`, 6000);
-        }
-      },
-    );
   };
 
   globalThis.__agentmark = { cleanup };

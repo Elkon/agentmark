@@ -1,8 +1,8 @@
 {
   "name": "agentmark",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Mark up any web page and copy it as one prompt with a screenshot for your coding agent.",
+  "description": "For herdr users: mark up any web page and send it, notes and screenshot, to the herdr agent in view.",
   "license": "MIT",
   "type": "module",
   "scripts": {
