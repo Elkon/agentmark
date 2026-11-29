@@ -778,7 +778,8 @@
     logs.requests.unshift(...st.requests);
     lastHref = location.href;
     setRecording(true);
-    showRec();
+    // Here, not in background.js: Firefox doesn't tell it the tab's address.
+    step(`opened ${location.href}`);
   }, () => {});
   setTool(null);
   raf = requestAnimationFrame(tick);

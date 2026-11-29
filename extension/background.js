@@ -70,7 +70,7 @@ function recSet(tabId, state) {
   return state ? api.storage.session.set({ [recKey(tabId)]: state }) : api.storage.session.remove(recKey(tabId));
 }
 api.tabs.onRemoved.addListener((tabId) => recSet(tabId, null));
-api.tabs.onUpdated.addListener(async (tabId, info, tab) => {
+api.tabs.onUpdated.addListener(async (tabId, info) => {
   if (info.status !== "complete") return;
   const state = await recGet(tabId);
   if (!state) return;
@@ -78,8 +78,6 @@ api.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   // (it notes those itself); opening it again would close it.
   const open = await api.scripting.executeScript({ target: { tabId }, func: () => !!globalThis.__agentmark }).then(([r]) => r?.result, () => false);
   if (open) return;
-  state.steps.push(`opened ${tab.url}`);
-  await recSet(tabId, state);
   // Pages no extension may touch (the browser's own) are skipped; the next one carries on.
   await api.scripting.executeScript({ target: { tabId }, world: "MAIN", func: agentmarkRecord }).catch(() => {});
   await api.scripting.executeScript({ target: { tabId }, files: ["annotate.js"] }).catch(() => {});

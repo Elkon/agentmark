@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1 (2026-11-29)
+
+- Fixed: in Firefox and LibreWolf, a recording that went on to a new page logged "opened undefined" instead of the page's address.
+
 ## 0.4.0 (2026-11-29)
 
 - **Recording follows you across pages**: with Record on, links and page loads in the same tab don't end it; AgentMark opens again on the new page and carries on. The agent gets the whole flow, with "opened <address>" steps and each error or failed request marked with its page. This needs access to all websites, which the browser asks for when it installs or updates AgentMark.
