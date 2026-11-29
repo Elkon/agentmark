@@ -217,28 +217,47 @@
   let drag = null; // { x, y, shape?, box?, pts? } while drawing, page coords
   let capturing = false; // scrolling through the page for a whole-page screenshot
 
-  // What the user does while no tool is picked, and how many errors inpage.js has seen;
-  // the errors themselves are collected at Send. Clear starts over from now.
-  let since = Date.now(), cleared = false, lastHref = location.href;
+  // What the user does with Record on, and the console errors and failed requests inpage.js
+  // hands over as they happen. With Record on they follow the tab to the next page
+  // (background.js). Clear starts over.
+  let cleared = false, lastHref = location.href;
   const steps = [];
-  const counts = { console: 0, request: 0 };
+  const logs = { console: [], requests: [] };
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const showRec = () => {
     const parts = [];
     if (steps.length) parts.push(plural(steps.length, "step"));
-    if (counts.console) parts.push(plural(counts.console, "error"));
-    if (counts.request) parts.push(plural(counts.request, "failed request"));
+    if (logs.console.length) parts.push(plural(logs.console.length, "error"));
+    if (logs.requests.length) parts.push(plural(logs.requests.length, "failed request"));
     rec.style.display = parts.length ? "flex" : "none";
     recWhat.textContent = `Recorded: ${parts.join(" · ")}`;
+    canSend();
+  };
+  // Marks or recorded steps: either one is worth sending.
+  const sendable = () => items.length > 0 || steps.length > 0;
+  const canSend = () => (sendBtn.disabled = !sendable());
+  // The recording, for the next page; null when there's none.
+  const sync = () => api.runtime.sendMessage({ agentmark: "rec-sync", state: recording ? { steps, console: logs.console, requests: logs.requests } : null }).catch(() => {});
+  const keep = (list, x, max) => {
+    list.push(x);
+    if (list.length > max) list.shift();
   };
   const step = (text) => {
-    steps.push(text);
-    if (steps.length > 40) steps.shift();
+    keep(steps, text, 80);
     showRec();
+    sync();
   };
   const onLog = (e) => {
-    counts[e.type.slice("agentmark:".length)]++;
+    let r;
+    try {
+      r = JSON.parse(e.detail);
+    } catch {
+      return;
+    }
+    if (!r || typeof r !== "object") return;
+    keep(e.type === "agentmark:console" ? logs.console : logs.requests, r, 50);
     showRec();
+    if (recording) sync();
   };
   document.addEventListener("agentmark:console", onLog);
   document.addEventListener("agentmark:request", onLog);
@@ -248,6 +267,7 @@
   let recording = false;
   const setRecording = (on) => {
     recording = on;
+    sync();
     recordBtn.classList.toggle("on", on);
     recordLabel.textContent = on ? "Recording… (stop)" : "Record steps";
     if (on && tool) setTool(null);
@@ -263,7 +283,8 @@
   };
   const relabel = () => {
     const n = items.length;
-    sendBtn.disabled = undoBtn.disabled = n === 0;
+    undoBtn.disabled = n === 0;
+    canSend();
     sendBtn.textContent = n ? `Send ${n}` : "Send";
     items.forEach((it, i) => (it.badge.textContent = String(i + 1)));
   };
@@ -553,7 +574,7 @@
     if (e.key === "Enter" && mod) {
       e.preventDefault();
       if (editing) save();
-      if (items.length) finish("send");
+      if (sendable()) finish("send");
     } else if (inEditor && e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       save();
@@ -575,17 +596,16 @@
     e.stopPropagation();
     e.stopImmediatePropagation();
   };
-  sendBtn.addEventListener("click", (e) => e.isTrusted && (save(), items.length && finish("send")));
+  sendBtn.addEventListener("click", (e) => e.isTrusted && (save(), sendable() && finish("send")));
   $(".cancel").addEventListener("click", (e) => e.isTrusted && finish("cancel"));
   undoBtn.addEventListener("click", (e) => e.isTrusted && undo());
   $(".save").addEventListener("click", (e) => e.isTrusted && save());
   $(".clear").addEventListener("click", (e) => {
     if (!e.isTrusted) return;
-    since = Date.now();
     cleared = true;
-    steps.length = 0;
-    counts.console = counts.request = 0;
+    steps.length = logs.console.length = logs.requests.length = 0;
     showRec();
+    sync();
   });
   $(".del").addEventListener("click", (e) => {
     if (!e.isTrusted || !editing) return;
@@ -628,6 +648,11 @@
     if (finished) return;
     finished = true;
     for (const [t, f] of evs) removeEventListener(t, f, opts);
+    // Sent or closed: the recording ends here, it doesn't follow to the next page.
+    if (recording) {
+      recording = false;
+      sync();
+    }
     if (how === "cancel") return cleanup();
     // Keep the marks on screen for the screenshot; hide the controls.
     bar.style.display = "none";
@@ -647,13 +672,13 @@
       // From the page's own world: the code behind each marked element, and the errors.
       const targets = items.map((it) => it.el || it.target);
       targets.forEach((el, i) => el && el.setAttribute("data-agentmark-n", `${el.getAttribute("data-agentmark-n") ?? ""} ${i + 1}`.trim()));
-      const found = await api.runtime.sendMessage({ agentmark: "inspect", since, fromLoad: !cleared }).catch(() => null);
+      const found = await api.runtime.sendMessage({ agentmark: "inspect", fromLoad: !cleared }).catch(() => null);
       targets.forEach((el) => el && el.removeAttribute("data-agentmark-n"));
       annotation.items.forEach((a, i) => {
         const src = found?.sources?.[i + 1];
         if (src) (a.kind === "element" ? a : a.element ?? {}).source = src;
       });
-      Object.assign(annotation, { steps: [...steps], console: found?.console ?? [], requests: found?.requests ?? [] });
+      Object.assign(annotation, { steps: [...steps], console: groupConsole(logs.console), requests: groupRequests([...(found?.early ?? []), ...logs.requests]) });
       // The whole page when asked, or when a mark is out of view; a failed capture still sends the notes.
       const page = whole.checked || items.some(outOfView) ? await capturePage() : null;
       const shot = page ? null : await shoot();
@@ -664,12 +689,38 @@
       // herdr may ask which agent first, when the view shows more than one.
       const slices = page?.slices.length ? page.slices : undefined;
       const res = await api.runtime.sendMessage({ agentmark: "send", annotation, dataUrl: shot ?? undefined, slices }).catch((e) => ({ error: e?.message ?? String(e) }));
-      const what = `${items.length === 1 ? "the note" : `${items.length} notes`}${slices ? " and the whole page" : shot ? " and the screenshot" : " (no screenshot)"}`;
+      const notes = items.length ? (items.length === 1 ? "the note" : `${items.length} notes`) : plural(annotation.steps.length, "recorded step");
+      const what = `${notes}${slices ? " and the whole page" : shot ? " and the screenshot" : " (no screenshot)"}`;
       if (res?.ok) say(`Sent ${what} to <b>${esc(res.agent)}</b>.`, 2500);
       else say(`Not sent: ${esc(res?.error || "no reply")}`, 9000);
     })();
   };
 
+  // A message repeated in a row is one line with a count.
+  const groupConsole = (list) => {
+    const out = [];
+    for (const { level, text, page } of list) {
+      const last = out[out.length - 1];
+      if (last && last.level === level && last.text === text && last.page === page) last.count++;
+      else out.push({ level, text, page, count: 1 });
+    }
+    return out.slice(-30);
+  };
+  // The same request failing again and again (analytics an ad blocker stops, a poll) is one
+  // line with a count; the query, which differs each time, is cut.
+  const groupRequests = (list) => {
+    const out = new Map();
+    for (const { method, url, status, what, page } of list) {
+      const base = String(url).split(/[?#]/)[0];
+      const key = `${method} ${base} ${status} ${what} ${page}`;
+      const g = out.get(key);
+      if (g) {
+        g.count++;
+        if (g.url !== url) g.url = base + (String(url).length > base.length ? "?…" : "");
+      } else out.set(key, { method, url: String(url).slice(0, 300), status, what: String(what ?? "").slice(0, 120), page, count: 1 });
+    }
+    return [...out.values()].slice(-30);
+  };
   const frames = (n) => new Promise((r) => {
     const f = () => (--n > 0 ? requestAnimationFrame(f) : r());
     requestAnimationFrame(f);
@@ -719,6 +770,16 @@
 
   // Closing while it sends does nothing: the send finishes, then it closes itself.
   globalThis.__agentmark = { cleanup, close: () => finish("cancel") };
+  // Opened on a new page of a tab that was recording: carry on.
+  api.runtime.sendMessage({ agentmark: "hello" }).then((st) => {
+    if (!st || finished || !host.isConnected) return;
+    steps.unshift(...st.steps);
+    logs.console.unshift(...st.console);
+    logs.requests.unshift(...st.requests);
+    lastHref = location.href;
+    setRecording(true);
+    showRec();
+  }, () => {});
   setTool(null);
   raf = requestAnimationFrame(tick);
 })();

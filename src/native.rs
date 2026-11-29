@@ -91,8 +91,10 @@ fn handle(msg: Value, cfg: &Config) -> R<(String, bool)> {
     match req.kind {
         Kind::Annotations => {
             let v = req.annotation.ok_or("annotations without data")?;
-            if v["items"].as_array().is_none_or(Vec::is_empty) {
-                return Err("no annotations to send".into());
+            // Marks, or a recording with no marks.
+            let empty = |k: &str| v[k].as_array().is_none_or(Vec::is_empty);
+            if empty("items") && empty("steps") {
+                return Err("no annotations or recorded steps to send".into());
             }
             // A failed capture still sends the notes.
             let shot = match &req.slices {
@@ -199,6 +201,6 @@ mod tests {
         let e = handle(json!({ "kind": "cookies", "url": "u" }), &Config::default()).unwrap_err();
         assert!(e.to_string().contains("bad request"));
         let e = handle(json!({ "kind": "annotations", "url": "u", "annotation": { "items": [] } }), &Config::default()).unwrap_err();
-        assert!(e.to_string().contains("no annotations"));
+        assert!(e.to_string().contains("no annotations or recorded steps"));
     }
 }

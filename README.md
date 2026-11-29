@@ -67,14 +67,14 @@ The right-click menu can also send things with no marks: the selected text, a li
 
 ### Reporting a bug
 
-Press **● Record steps** (or **S**) and use the page to show what goes wrong; press it again to stop. While it records, AgentMark notes:
+Press **● Record steps** (or **S**) and use the page to show what goes wrong; press it again to stop. Recording follows you through links and page loads in the same tab: AgentMark opens again on each new page and carries on, so the agent gets the whole flow. While it records, AgentMark notes:
 
-- clicks, what you put in fields (never passwords), Enter in a field, moving to another address;
+- clicks, what you put in fields (never passwords), Enter in a field, every page you go to;
 - on a canvas, SVG, image or video, where: the point you clicked, or where a drag started and ended (turning a 3D view, panning a map), in CSS px and in the canvas's own pixels.
 
-From the moment you open AgentMark, with or without Record, it also notes the page's **console errors and warnings** and the **requests that fail** (4xx, 5xx, network errors). Chrome also reports the ones that failed before you opened it.
+From the moment you open AgentMark, with or without Record, it also notes the page's **console errors and warnings** and the **requests that fail** (4xx, 5xx, network errors), each with the page it happened on. Chrome also reports the ones that failed before AgentMark was there. The same request failing over and over (analytics an ad blocker stops) is one line with a count.
 
-So: open AgentMark, Record, do what breaks the page, stop, mark what's wrong, Send. The toolbar shows what has been recorded; **Clear** starts over. Picking a tool stops recording.
+So: open AgentMark, Record, do what breaks the page, mark what's wrong if you like, Send. A recording alone can be sent, with no marks. The toolbar shows what has been recorded; **Clear** starts over. Picking a tool, sending or closing AgentMark stops recording.
 
 ### The whole page
 
@@ -198,12 +198,16 @@ max_chars = 20000     # cap on page text passed on (selection, page)
 The extension makes no network requests. Data goes only to the local plugin, and only when you press Send.
 The plugin keeps the last 40 screenshots in `~/.local/state/herdr/plugins/agentmark/shots`.
 
-What AgentMark records on a page (steps, field values except passwords, console messages, failed requests) stays in that tab until you send it; **Clear**, or closing without sending, drops the steps.
-To see the console and the requests it adds a small recorder to the page when you open AgentMark there. It stays until the page reloads, and only AgentMark reads it.
+What AgentMark records (steps, field values except passwords, console messages, failed requests) stays in the browser until you send it: in the tab, and while Record is on in the extension's memory for that tab, so it can carry on on the next page. Sending, closing AgentMark, **Clear** or closing the tab throws it away.
+To see the console and the requests it adds a small recorder to the page when you open AgentMark there, and to each page it opens while recording. It stays until the page reloads, and only AgentMark reads it.
+
+AgentMark asks for access to all websites so that a recording can follow you to the next page, which may be on another site, without you clicking its icon again. It uses that access only on the tab where you opened it, and only while it's open there or recording.
 
 | Permission | Used for |
 |---|---|
 | `activeTab` | Running on the current tab, only after you open AgentMark there |
+| Access to all websites | Carrying a recording on to the next page in that tab |
+| `storage` | Keeping a recording in memory between the pages of a tab, until it ends |
 | `scripting` | Drawing the toolbar and the marks; reading code locations, console errors and failed requests on that tab |
 | `contextMenus` | **Annotate for herdr…** and the **Send … to herdr** items |
 | `nativeMessaging` | Handing notes and screenshot to the local plugin |

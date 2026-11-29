@@ -18,10 +18,11 @@ function agentmarkRecord() {
     }
   };
   const push = (list, kind, rec) => {
-    list.push({ ...rec, t: Date.now() });
+    const r = { ...rec, t: Date.now(), page: location.href };
+    list.push(r);
     if (list.length > MAX) list.shift();
-    // Tells AgentMark's toolbar, which lives in another world, to count one more.
-    document.dispatchEvent(new Event(`agentmark:${kind}`));
+    // Hands it to AgentMark's toolbar, which lives in another world: a string crosses.
+    document.dispatchEvent(new CustomEvent(`agentmark:${kind}`, { detail: JSON.stringify(r) }));
   };
   const str = (a) => {
     try {
@@ -79,9 +80,8 @@ function agentmarkRecord() {
 }
 
 /** At Send: where each marked element (tagged data-agentmark-n) comes from in the page's
- *  code, and what went wrong since `since` (ms). `fromLoad` adds the failed requests the
- *  browser kept since the page loaded, before AgentMark was recording. */
-function agentmarkInspect(since, fromLoad) {
+ *  code, and, with `fromLoad`, the requests that failed before AgentMark was recording. */
+function agentmarkInspect(fromLoad) {
   const clip = (s, n) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
   // The first frame of a stack that's the app's code, not React's or a dependency's.
   const appFrame = (stack) => {
@@ -172,24 +172,18 @@ function agentmarkInspect(since, fromLoad) {
     sources[el.dataset.agentmarkN] = { framework: s.framework, components: s.components.map((c) => clip(c, 60)), file: clip(s.file, 300) };
   }
 
-  const log = window.__agentmarkLog || { console: [], requests: [], start: Infinity };
-  // Repeats of one message count once.
-  const consoleOut = [];
-  for (const r of log.console.filter((r) => r.t >= since)) {
-    const last = consoleOut[consoleOut.length - 1];
-    if (last && last.level === r.level && last.text === r.text) last.count++;
-    else consoleOut.push({ level: r.level, text: r.text, count: 1 });
-  }
-  const requests = log.requests.filter((r) => r.t >= since).map(({ method, url, status, what }) => ({ method, url: clip(url, 300), status, what: clip(what, 120) }));
+  // The console and the requests reach the toolbar as they happen (agentmarkRecord); what's
+  // left is what failed before it was recording, which Chrome keeps (responseStatus).
+  const log = window.__agentmarkLog || { start: Infinity };
+  const early = [];
   if (fromLoad) {
-    const seen = new Set(requests.map((r) => `${r.url} ${r.status}`));
+    const seen = new Set();
     const entries = [...performance.getEntriesByType("navigation"), ...performance.getEntriesByType("resource")];
     for (const e of entries) {
-      // responseStatus: Chrome 109+; other browsers leave it out, and so this out.
       if (!(e.responseStatus >= 400) || e.startTime >= log.start || seen.has(`${e.name} ${e.responseStatus}`)) continue;
       seen.add(`${e.name} ${e.responseStatus}`);
-      requests.unshift({ method: "", url: clip(e.name, 300), status: e.responseStatus, what: `${e.initiatorType || "page"}, before AgentMark opened` });
+      early.push({ method: "", url: clip(e.name, 300), status: e.responseStatus, what: `${e.initiatorType || "page"}, before AgentMark was recording`, page: location.href });
     }
   }
-  return { sources, console: consoleOut.slice(-30), requests: requests.slice(-30) };
+  return { sources, early };
 }

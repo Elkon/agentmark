@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 (2026-11-29)
+
+- **Recording follows you across pages**: with Record on, links and page loads in the same tab don't end it; AgentMark opens again on the new page and carries on. The agent gets the whole flow, with "opened <address>" steps and each error or failed request marked with its page. This needs access to all websites, which the browser asks for when it installs or updates AgentMark.
+- **A recording alone can be sent**, with no marks.
+- The same request failing over and over (analytics an ad blocker stops, a poll) is one line with a count.
+
 ## 0.3.21 (2026-11-29)
 
 - The toolbar icon and Alt+Shift+A close AgentMark when it's open.

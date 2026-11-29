@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AgentMark",
-  "version": "0.3.21",
+  "version": "0.4.0",
   "description": "For herdr users: mark up any web page (elements, areas, arrows, drawings, notes) and send it, with a screenshot, to the herdr agent you're looking at.",
   "icons": {
     "16": "icons/icon-16.png",
@@ -11,7 +11,16 @@
     "128": "icons/icon-128.png"
   },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvtBU+6OHLm481TPBHI3A1VQbrbGO9Ajl78LvcgQtHytFJhNjJcOmsiw/MSRlyUOL4JWZgYoQ1QgbNm8RXUpL36P+51/6ye5A3d+As+twa7cSwBSHGQRu1G6k/EdFdHyiwp8D6NsO/gqteQo+VVG+FbqMblmMl3yN4p273Qexepe02rvKbYjKtInI+dgprc7754z8xYVjCpbjnnsEq3XL3pjUqQSOLXDAG5XlEfWaaUV78wpET31Z5aN+zycZdwq5/XmO2Fd1m+FXoXq3d66NVRQNr9UWTTRSxKoXnk1LH8VKiVPCkxa7H3vQzPT3lTwdd5GJ1lemMpH75EfG5h47YQIDAQAB",
-  "permissions": ["activeTab", "scripting", "contextMenus", "nativeMessaging"],
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "contextMenus",
+    "nativeMessaging",
+    "storage"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
   "background": {
     "service_worker": "background.js"
   },
@@ -24,7 +33,9 @@
   },
   "commands": {
     "annotate": {
-      "suggested_key": { "default": "Alt+Shift+A" },
+      "suggested_key": {
+        "default": "Alt+Shift+A"
+      },
       "description": "Annotate this page for your herdr agent"
     }
   }
