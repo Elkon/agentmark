@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2 (2026-11-29)
+
+- **Record** (● in the toolbar, or S): steps are written down only while it's on, not whenever the page is live. Console errors and failed requests are still noted from when AgentMark opens.
+- Steps on a canvas, SVG, image or video say where: the point clicked, or where a drag started and ended, in CSS px and in the canvas's own pixels. A drag (turning a 3D view, panning a map) is a step of its own.
+
 ## 0.3.1 (2026-11-29)
 
 - Fixed: in herdr desktop on macOS, text other than plain ASCII (accented letters, "·", "›") arrived garbled, and so did the clipboard AgentMark puts back after pasting. With a browser started from the Dock, pbcopy and pbpaste ran without a UTF-8 locale.

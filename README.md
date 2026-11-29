@@ -66,13 +66,14 @@ The right-click menu can also send things with no marks: the selected text, a li
 
 ### Reporting a bug
 
-While AgentMark is open and no tool is picked, the page works as usual and AgentMark records:
+Press **● Record steps** (or **S**) and use the page to show what goes wrong; press it again to stop. While it records, AgentMark notes:
 
-- **your steps**: clicks, what you put in fields (never passwords), Enter in a field, moving to another address;
-- **console errors and warnings**, and uncaught exceptions;
-- **failed requests** (4xx, 5xx, network errors). Chrome also reports the ones that failed before you opened AgentMark.
+- clicks, what you put in fields (never passwords), Enter in a field, moving to another address;
+- on a canvas, SVG, image or video, where: the point you clicked, or where a drag started and ended (turning a 3D view, panning a map), in CSS px and in the canvas's own pixels.
 
-So: open AgentMark, do what breaks the page, mark what's wrong, Send. The toolbar shows what has been recorded; **Clear** starts over.
+From the moment you open AgentMark, with or without Record, it also notes the page's **console errors and warnings** and the **requests that fail** (4xx, 5xx, network errors). Chrome also reports the ones that failed before you opened it.
+
+So: open AgentMark, Record, do what breaks the page, stop, mark what's wrong, Send. The toolbar shows what has been recorded; **Clear** starts over. Picking a tool stops recording.
 
 ### The whole page
 

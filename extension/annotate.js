@@ -5,9 +5,9 @@
 // - Arrow (A): drag an arrow; the element under its head is recorded;
 // - Draw (D): draw freehand; click a drawing's number to add a note.
 //
-// While it's open and no tool is picked, it records the user's steps (clicks, fields,
-// navigation) so the agent can reproduce them; inpage.js records console errors and failed
-// requests. Send can capture the whole page, scrolling through it.
+// With Record on (no tool picked, the page live) it writes down the user's steps (clicks
+// and drags, fields, navigation) so the agent can reproduce them; inpage.js records console
+// errors and failed requests from when AgentMark opens. Send can capture the whole page, scrolling through it.
 //
 // Injected by background.js into the extension's isolated world: the page's own scripts
 // can't reach these variables, and only trusted (real) input drives it. Element text is
@@ -149,8 +149,15 @@
     .tip { color: #8c959f; font-size: 12px; line-height: 1.4; }
     .opt { display: flex; align-items: center; gap: 6px; color: #d0d7de; font-size: 12px; cursor: pointer; padding: 0 2px; }
     .opt input { margin: 0; accent-color: #e6edf3; }
+    .record { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: transparent; padding: 6px 8px; }
+    .record:hover { background: #32383f; }
+    .record .dot { width: 10px; height: 10px; border-radius: 50%; background: #cf222e; margin: 0 3px; }
+    .record.on { background: rgba(207,34,46,.18); }
+    .record.on .dot { border-radius: 2px; animation: rec 1.2s ease-in-out infinite; }
+    @keyframes rec { 50% { opacity: .35; } }
+    .record kbd { margin-left: auto; font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; color: #8c959f;
+                  border: 1px solid #424a53; border-radius: 4px; padding: 0 5px; }
     .rec { display: none; align-items: baseline; gap: 6px; color: #d0d7de; font-size: 12px; padding: 0 2px; }
-    .rec .dot { width: 7px; height: 7px; border-radius: 50%; background: #cf222e; flex: none; }
     .rec .what { flex: 1; }
     .rec button { background: transparent; color: #8c959f; padding: 0 2px; font-size: 12px; text-decoration: underline; }
     button { border: 0; border-radius: 6px; padding: 5px 10px; cursor: pointer; background: #424a53; color: #fff; }
@@ -184,16 +191,17 @@
       <button data-tool="arrow" title="Drag from where to where"><span class="ico">↗</span>Arrow<kbd>A</kbd></button>
       <button data-tool="draw" title="Draw freehand"><span class="ico">✎</span>Draw<kbd>D</kbd></button>
     </div>
+    <button class="record" title="Write down what you do on the page (clicks, drags, fields, pages) as steps to reproduce, sent with the notes"><span class="dot"></span><span class="rlabel">Record steps</span><kbd>S</kbd></button>
     <label class="opt" title="Scroll through the page and capture all of it, not just what's visible"><input type="checkbox" class="whole">Screenshot the whole page</label>
     <div class="actions"><button class="undo" title="Undo the last mark (Ctrl/Cmd+Z)" disabled>Undo</button><button class="primary send" disabled title="Send notes and screenshot to the herdr agent in view (Ctrl/Cmd+Enter)">Send</button><button class="cancel" title="Close (Esc)">Cancel</button></div>
-    <div class="rec" title="What you do on the page while AgentMark is open goes with the notes, so the agent can reproduce it"><span class="dot"></span><span class="what"></span><button class="clear" title="Forget the steps and errors recorded so far">Clear</button></div>
+    <div class="rec" title="Sent with the notes, so the agent can reproduce what happened"><span class="what"></span><button class="clear" title="Forget the steps and errors recorded so far">Clear</button></div>
     <div class="tip"></div></div>
   <div class="toast"></div>
   <div class="edit"><div class="head"></div><textarea placeholder="What should change here?"></textarea>
     <div class="row"><span class="hint">Enter saves · Shift+Enter: new line</span><button class="del">Remove</button><button class="primary save">Save</button></div></div>`;
   const $ = (s) => root.querySelector(s);
   const hover = $(".hover"), marks = $(".marks"), bar = $(".bar"), tip = $(".tip"), sendBtn = $(".send"), undoBtn = $(".undo"), toast = $(".toast");
-  const whole = $(".whole"), rec = $(".rec"), recWhat = $(".rec .what");
+  const whole = $(".whole"), rec = $(".rec"), recWhat = $(".rec .what"), recordBtn = $(".record"), recordLabel = $(".record .rlabel");
   const ink = $("svg.ink"), shapes = $(".shapes");
   const edit = $(".edit"), head = $(".edit .head"), area = $("textarea");
   document.documentElement.append(host);
@@ -237,8 +245,18 @@
   document.addEventListener("agentmark:request", onLog);
 
   const cursor0 = document.documentElement.style.cursor;
+  // Record: the page stays live and what the user does on it becomes steps. A tool stops it.
+  let recording = false;
+  const setRecording = (on) => {
+    recording = on;
+    recordBtn.classList.toggle("on", on);
+    recordLabel.textContent = on ? "Recording… (stop)" : "Record steps";
+    if (on && tool) setTool(null);
+    relabel();
+  };
   const setTool = (t) => {
     tool = t;
+    if (t && recording) setRecording(false);
     hover.style.display = "none";
     root.querySelectorAll(".tools button").forEach((b) => b.classList.toggle("on", b.dataset.tool === t));
     document.documentElement.style.cursor = !t || t === "element" ? cursor0 : "crosshair";
@@ -250,10 +268,11 @@
     area: "Drag a box around part of the page.",
     arrow: "Drag from where to where.",
     draw: "Draw freehand, then click its number to add a note.",
+    record: "Recording: use the page to show what goes wrong. Press Record again to stop.",
   };
   const relabel = () => {
     const n = items.length;
-    tip.textContent = HELP[tool] + (n ? " Click a number to edit its note." : "");
+    tip.textContent = HELP[recording && !tool ? "record" : tool] + (n ? " Click a number to edit its note." : "");
     sendBtn.disabled = undoBtn.disabled = n === 0;
     sendBtn.textContent = n ? `Send ${n}` : "Send";
     items.forEach((it, i) => (it.badge.textContent = String(i + 1)));
@@ -278,7 +297,7 @@
     ink.setAttribute("viewBox", `${scrollX} ${scrollY} ${innerWidth} ${innerHeight}`);
     if (location.href !== lastHref) {
       lastHref = location.href;
-      if (!tool) step(`went to ${location.href}`);
+      if (recording && !tool) step(`went to ${location.href}`);
     }
     // Numbers stay on screen for marks scrolled away, except in a whole-page screenshot.
     const edge = capturing ? -Infinity : 2;
@@ -436,8 +455,31 @@
     e.stopPropagation();
     e.stopImmediatePropagation();
   };
+  // Canvases, SVGs, images and videos: where in them the user clicked or dragged matters
+  // (a 3D view, a chart, a map), not just that they did.
+  const SURFACE = "canvas,svg,img,video";
+  const surfaceOf = (e) => (e.target instanceof Element ? e.target.closest(SURFACE) : null);
+  // "at 412,230 of 900x600 CSS px (canvas px 824,460 of 1800x1200)"
+  const spot = (el, e) => {
+    const r = el.getBoundingClientRect();
+    const x = Math.round(e.clientX - r.left), y = Math.round(e.clientY - r.top);
+    return { x, y, r, canvas: el.tagName === "CANVAS" && r.width && r.height ? [Math.round((x * el.width) / r.width), Math.round((y * el.height) / r.height)] : null };
+  };
+  const spotText = (el, a, b) => {
+    const size = `${Math.round(a.r.width)}x${Math.round(a.r.height)} CSS px`;
+    const at = b ? `from ${a.x},${a.y} to ${b.x},${b.y}` : `at ${a.x},${a.y}`;
+    const px = a.canvas && (el.width !== Math.round(a.r.width) || el.height !== Math.round(a.r.height))
+      ? ` (canvas px ${b ? `${a.canvas} to ${b.canvas}` : a.canvas} of ${el.width}x${el.height})`
+      : "";
+    return ` ${at} of ${size}${px}`;
+  };
+  // A drag on a surface (turning a 3D view, panning a map) is a step of its own; the
+  // click the browser fires after it isn't.
+  let press = null, skipClick = false;
   const onDown = (e) => {
     if (ours(e)) return;
+    const surface = recording && !tool && e.isTrusted && e.button === 0 && surfaceOf(e);
+    press = surface ? { el: surface, at: spot(surface, e) } : null;
     block(e);
     if (!e.isTrusted || e.button !== 0 || !tool || tool === "element") return;
     if (editing) save();
@@ -462,16 +504,27 @@
       block(e);
       return e.isTrusted && endDrag(e);
     }
+    if (press && e.isTrusted && recording && !tool) {
+      const end = spot(press.el, e);
+      if (Math.hypot(end.x - press.at.x, end.y - press.at.y) > 5) {
+        step(did("dragged on", press.el, spotText(press.el, press.at, end)));
+        skipClick = true;
+      }
+    }
+    press = null;
     block(e);
   };
   // A click on a field says nothing; what's put in it is recorded on change.
   const FIELD = /^(INPUT|SELECT|TEXTAREA)$/;
   const onClick = (e) => {
     if (ours(e)) return;
-    if (!tool && e.isTrusted && e.target instanceof Element) {
-      const t = e.target.closest("a,button,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],summary,label,input,select,textarea") || e.target;
-      if (!FIELD.test(t.tagName) || /^(button|submit|reset|image)$/.test(t.type)) step(did("clicked", t));
+    if (recording && !tool && e.isTrusted && e.target instanceof Element && !skipClick) {
+      const t = e.target.closest("a,button,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],summary,label,input,select,textarea");
+      const surface = !t && surfaceOf(e);
+      if (surface) step(did("clicked", surface, spotText(surface, spot(surface, e))));
+      else if (!t || !FIELD.test(t.tagName) || /^(button|submit|reset|image)$/.test(t.type)) step(did("clicked", t || e.target));
     }
+    skipClick = false;
     block(e);
     if (!e.isTrusted || tool !== "element") return;
     if (editing) save();
@@ -492,7 +545,7 @@
   };
   const onChange = (e) => {
     const t = e.target;
-    if (tool || !e.isTrusted || ours(e) || !(t instanceof Element) || !FIELD.test(t.tagName)) return;
+    if (!recording || tool || !e.isTrusted || ours(e) || !(t instanceof Element) || !FIELD.test(t.tagName)) return;
     let v;
     if (t.type === "password") v = "(a password, not recorded)";
     else if (t.type === "checkbox" || t.type === "radio") v = t.checked ? "checked" : "unchecked";
@@ -502,7 +555,7 @@
     step(did("set", t, ` to ${v}`));
   };
   const onKey = (e) => {
-    if (e.isTrusted && !tool && typing(e) && e.key === "Enter" && !e.shiftKey) step(did("pressed Enter in", e.composedPath()[0]));
+    if (e.isTrusted && recording && !tool && typing(e) && e.key === "Enter" && !e.shiftKey) step(did("pressed Enter in", e.composedPath()[0]));
     if (!e.isTrusted || (!tool && typing(e))) return;
     // The shadow root is closed, so composedPath() from window stops at the host.
     const inEditor = !!editing && root.activeElement === area;
@@ -520,6 +573,9 @@
     } else if (!inEditor && mod && e.key.toLowerCase() === "z") {
       e.preventDefault();
       undo();
+    } else if (!inEditor && !mod && !e.altKey && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      setRecording(!recording);
     } else if (!inEditor && !mod && !e.altKey && KEYS[e.key.toLowerCase()]) {
       e.preventDefault();
       setTool(KEYS[e.key.toLowerCase()]);
@@ -548,6 +604,7 @@
     remove(item);
   });
   root.querySelectorAll(".tools button").forEach((b) => b.addEventListener("click", (e) => e.isTrusted && setTool(tool === b.dataset.tool ? null : b.dataset.tool)));
+  recordBtn.addEventListener("click", (e) => e.isTrusted && setRecording(!recording));
 
   const opts = { capture: true };
   // Pointer events drive it: blocking pointerdown stops the page's compatibility mouse
