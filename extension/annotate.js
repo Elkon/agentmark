@@ -5,9 +5,13 @@
 // - Arrow (A): drag an arrow; the element under its head is recorded;
 // - Draw (D): draw freehand; click a drawing's number to add a note.
 //
-// Injected by background.js into the extension's isolated world, after prompt.js: the
-// page's own scripts can't reach these variables, and only trusted (real) input drives
-// it. Element text is page content; herdr labels it as such in what the agent gets.
+// While it's open and no tool is picked, it records the user's steps (clicks, fields,
+// navigation) so the agent can reproduce them; inpage.js records console errors and failed
+// requests. Send can capture the whole page, scrolling through it.
+//
+// Injected by background.js into the extension's isolated world: the page's own scripts
+// can't reach these variables, and only trusted (real) input drives it. Element text is
+// page content; herdr labels it as such in what the agent gets.
 (() => {
   if (globalThis.__agentmark) return;
   const api = globalThis.browser ?? chrome;
@@ -29,6 +33,56 @@
   };
   const clean = (s, n) => (s || "").replace(/\s+/g, " ").trim().slice(0, n);
   const pageRect = (r) => ({ x: Math.round(r.left + scrollX), y: Math.round(r.top + scrollY), w: Math.round(r.width), h: Math.round(r.height) });
+  // rgb()/rgba() as hex, the way it's written in code.
+  const hex = (c) => {
+    const m = /^rgba?\(([^)]+)\)$/.exec(c);
+    if (!m) return c;
+    const [r, g, b, a = 1] = m[1].split(/[\s,/]+/).map(Number);
+    if (a === 0) return "transparent";
+    const h = "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
+    return a < 1 ? `${h} at ${Math.round(a * 100)}%` : h;
+  };
+  // Four sides as CSS shorthand; "" when all are zero.
+  const sides = (s, prop) => {
+    const v = ["top", "right", "bottom", "left"].map((d) => s.getPropertyValue(prop.replace("*", d)));
+    if (v.every((x) => x === "0px")) return "";
+    if (v.every((x) => x === v[0])) return v[0];
+    return v[0] === v[2] && v[1] === v[3] ? `${v[0]} ${v[1]}` : v.join(" ");
+  };
+  // The computed styles an agent changes most, compact, defaults left out.
+  const styleOf = (el) => {
+    const s = getComputedStyle(el);
+    const out = [`font ${s.fontSize}/${s.lineHeight} ${s.fontWeight} ${s.fontFamily.split(",")[0].replace(/["']/g, "").trim()}`, `color ${hex(s.color)}`];
+    const bg = hex(s.backgroundColor);
+    if (bg !== "transparent") out.push(`background ${bg}`);
+    if (s.backgroundImage !== "none") out.push(s.backgroundImage.startsWith("url") ? "background image" : "background gradient");
+    const pad = sides(s, "padding-*"), mar = sides(s, "margin-*");
+    if (pad) out.push(`padding ${pad}`);
+    if (mar) out.push(`margin ${mar}`);
+    const bw = sides(s, "border-*-width");
+    if (bw) out.push(`border ${bw} ${s.borderTopStyle} ${hex(s.borderTopColor)}`);
+    const rad = s.borderRadius;
+    if (rad && rad !== "0px") out.push(`radius ${rad}`);
+    if (/flex|grid/.test(s.display)) {
+      let lay = s.display;
+      if (s.display.includes("flex")) lay += ` ${s.flexDirection}`;
+      if (s.gap && s.gap !== "normal" && s.gap !== "0px") lay += ` gap ${s.gap}`;
+      if (s.justifyContent !== "normal") lay += ` justify ${s.justifyContent}`;
+      if (s.alignItems !== "normal") lay += ` align ${s.alignItems}`;
+      out.push(lay);
+    }
+    if (s.position !== "static") out.push(`position ${s.position}`);
+    if (s.opacity !== "1") out.push(`opacity ${s.opacity}`);
+    if (s.boxShadow !== "none") out.push("shadow");
+    if (s.textTransform !== "none") out.push(`text-transform ${s.textTransform}`);
+    return clean(out.join(" · "), 400);
+  };
+  const testid = (el) => {
+    const t = el.closest("[data-testid],[data-test-id],[data-test],[data-cy],[data-qa]");
+    if (!t) return "";
+    const [k, v] = [...t.attributes].map((a) => [a.name, a.value]).find(([k]) => /^data-(testid|test-id|test|cy|qa)$/.test(k));
+    return clean(`${k}="${v}"`, 100);
+  };
   const describe = (el) => ({
     tag: el.tagName.toLowerCase(),
     id: el.id || "",
@@ -38,7 +92,21 @@
     selector: selector(el),
     text: clean(el.innerText || el.value || "", 300),
     rect: pageRect(el.getBoundingClientRect()),
+    testid: testid(el),
+    style: styleOf(el),
   });
+  // What a step acted on, the way the user would say it, and where it is.
+  const short = (el) => {
+    const field = /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName);
+    const label = el.getAttribute("aria-label") || (field ? el.labels?.[0]?.innerText || el.getAttribute("placeholder") || el.getAttribute("name") : el.innerText) || el.getAttribute("title") || "";
+    const d = { tag: el.tagName.toLowerCase(), id: el.id, label: clean(label, 50) };
+    return [`<${d.tag}${d.id ? "#" + d.id : ""}>${d.label ? ` "${d.label}"` : ""}`, `selector: ${selector(el)}`];
+  };
+  // One line for a step: "clicked <button#add> "Add to cart"  selector: #add".
+  const did = (verb, el, after = "") => {
+    const [what, where] = short(el);
+    return `${verb} ${what}${after}  ${where}`;
+  };
 
   // A run left over from before the extension reloaded lives in a world we can't reach;
   // taking its host away makes it clean up.
@@ -77,6 +145,12 @@
     .actions { display: flex; gap: 6px; border-top: 1px solid #32383f; padding-top: 8px; }
     .actions .send { flex: 1; }
     .tip { color: #8c959f; font-size: 12px; line-height: 1.4; }
+    .opt { display: flex; align-items: center; gap: 6px; color: #d0d7de; font-size: 12px; cursor: pointer; padding: 0 2px; }
+    .opt input { margin: 0; accent-color: #e6edf3; }
+    .rec { display: none; align-items: baseline; gap: 6px; color: #d0d7de; font-size: 12px; padding: 0 2px; }
+    .rec .dot { width: 7px; height: 7px; border-radius: 50%; background: #cf222e; flex: none; }
+    .rec .what { flex: 1; }
+    .rec button { background: transparent; color: #8c959f; padding: 0 2px; font-size: 12px; text-decoration: underline; }
     button { border: 0; border-radius: 6px; padding: 5px 10px; cursor: pointer; background: #424a53; color: #fff; }
     button.primary { background: #e6edf3; color: #1f2328; font-weight: 600; }
     button:hover { filter: brightness(1.12); }
@@ -108,13 +182,16 @@
       <button data-tool="arrow" title="Drag from where to where"><span class="ico">↗</span>Arrow<kbd>A</kbd></button>
       <button data-tool="draw" title="Draw freehand"><span class="ico">✎</span>Draw<kbd>D</kbd></button>
     </div>
+    <label class="opt" title="Scroll through the page and capture all of it, not just what's visible"><input type="checkbox" class="whole">Screenshot the whole page</label>
     <div class="actions"><button class="undo" title="Undo the last mark (Ctrl/Cmd+Z)" disabled>Undo</button><button class="primary send" disabled title="Send notes and screenshot to the herdr agent in view (Ctrl/Cmd+Enter)">Send</button><button class="cancel" title="Close (Esc)">Cancel</button></div>
+    <div class="rec" title="What you do on the page while AgentMark is open goes with the notes, so the agent can reproduce it"><span class="dot"></span><span class="what"></span><button class="clear" title="Forget the steps and errors recorded so far">Clear</button></div>
     <div class="tip"></div></div>
   <div class="toast"></div>
   <div class="edit"><div class="head"></div><textarea placeholder="What should change here?"></textarea>
     <div class="row"><span class="hint">Enter saves · Shift+Enter: new line</span><button class="del">Remove</button><button class="primary save">Save</button></div></div>`;
   const $ = (s) => root.querySelector(s);
   const hover = $(".hover"), marks = $(".marks"), bar = $(".bar"), tip = $(".tip"), sendBtn = $(".send"), undoBtn = $(".undo"), toast = $(".toast");
+  const whole = $(".whole"), rec = $(".rec"), recWhat = $(".rec .what");
   const ink = $("svg.ink"), shapes = $(".shapes");
   const edit = $(".edit"), head = $(".edit .head"), area = $("textarea");
   document.documentElement.append(host);
@@ -129,6 +206,33 @@
   let tool = null;
   let editing = null; // { item, fresh }
   let drag = null; // { x, y, shape?, box?, pts? } while drawing, page coords
+  let capturing = false; // scrolling through the page for a whole-page screenshot
+
+  // What the user does while no tool is picked, and how many errors inpage.js has seen;
+  // the errors themselves are collected at Send. Clear starts over from now.
+  let since = Date.now(), cleared = false, lastHref = location.href;
+  const steps = [];
+  const counts = { console: 0, request: 0 };
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const showRec = () => {
+    const parts = [];
+    if (steps.length) parts.push(plural(steps.length, "step"));
+    if (counts.console) parts.push(plural(counts.console, "error"));
+    if (counts.request) parts.push(plural(counts.request, "failed request"));
+    rec.style.display = parts.length ? "flex" : "none";
+    recWhat.textContent = `Recorded: ${parts.join(" · ")}`;
+  };
+  const step = (text) => {
+    steps.push(text);
+    if (steps.length > 40) steps.shift();
+    showRec();
+  };
+  const onLog = (e) => {
+    counts[e.type.slice("agentmark:".length)]++;
+    showRec();
+  };
+  document.addEventListener("agentmark:console", onLog);
+  document.addEventListener("agentmark:request", onLog);
 
   const cursor0 = document.documentElement.style.cursor;
   const setTool = (t) => {
@@ -170,6 +274,12 @@
     if (!host.isConnected) return finished ? cleanup() : finish("cancel");
     // The drawings live in page coordinates: scroll the canvas with the page.
     ink.setAttribute("viewBox", `${scrollX} ${scrollY} ${innerWidth} ${innerHeight}`);
+    if (location.href !== lastHref) {
+      lastHref = location.href;
+      if (!tool) step(`went to ${location.href}`);
+    }
+    // Numbers stay on screen for marks scrolled away, except in a whole-page screenshot.
+    const edge = capturing ? -Infinity : 2;
     for (const it of items) {
       if (it.kind === "element" && !it.el.isConnected) {
         const again = document.querySelector(it.info.selector);
@@ -177,7 +287,7 @@
       }
       if (it.box) place(it.box, screenRect(it));
       const a = anchor(it);
-      Object.assign(it.badge.style, { left: Math.max(2, a.x - 11) + "px", top: Math.max(2, a.y - 11) + "px" });
+      Object.assign(it.badge.style, { left: Math.max(edge, a.x - 11) + "px", top: Math.max(edge, a.y - 11) + "px" });
     }
     if (editing) placeEditor(screenRect(editing.item));
     raf = requestAnimationFrame(tick);
@@ -305,7 +415,7 @@
       const rect = bbox([[d.x, d.y], [x, y]]);
       if (rect.w < 8 || rect.h < 8) return d.box.remove();
       const inside = pageElement(rect.x - scrollX + rect.w / 2, rect.y - scrollY + rect.h / 2);
-      openEditor(add("area", { kind: "area", rect, element: inside && describe(inside) }, { box: d.box }), true);
+      openEditor(add("area", { kind: "area", rect, element: inside && describe(inside) }, { box: d.box, target: inside }), true);
     } else if (d.pts) {
       if (d.pts.length < 3) return d.shape.remove();
       add("draw", { kind: "draw", rect: bbox(d.pts) }, { shape: d.shape, pts: d.pts });
@@ -313,7 +423,7 @@
       if (Math.hypot(x - d.x, y - d.y) < 10) return d.shape.remove();
       const target = pageElement(e.clientX, e.clientY);
       const info = { kind: "arrow", from: { x: Math.round(d.x), y: Math.round(d.y) }, to: { x: Math.round(x), y: Math.round(y) }, rect: bbox([[d.x, d.y], [x, y]]), element: target && describe(target) };
-      openEditor(add("arrow", info, { shape: d.shape }), true);
+      openEditor(add("arrow", info, { shape: d.shape, target }), true);
     }
   };
 
@@ -352,8 +462,14 @@
     }
     block(e);
   };
+  // A click on a field says nothing; what's put in it is recorded on change.
+  const FIELD = /^(INPUT|SELECT|TEXTAREA)$/;
   const onClick = (e) => {
     if (ours(e)) return;
+    if (!tool && e.isTrusted && e.target instanceof Element) {
+      const t = e.target.closest("a,button,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],summary,label,input,select,textarea") || e.target;
+      if (!FIELD.test(t.tagName) || /^(button|submit|reset|image)$/.test(t.type)) step(did("clicked", t));
+    }
     block(e);
     if (!e.isTrusted || tool !== "element") return;
     if (editing) save();
@@ -372,7 +488,19 @@
     const t = e.composedPath()[0];
     return !!t && t !== host && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
   };
+  const onChange = (e) => {
+    const t = e.target;
+    if (tool || !e.isTrusted || ours(e) || !(t instanceof Element) || !FIELD.test(t.tagName)) return;
+    let v;
+    if (t.type === "password") v = "(a password, not recorded)";
+    else if (t.type === "checkbox" || t.type === "radio") v = t.checked ? "checked" : "unchecked";
+    else if (t.tagName === "SELECT") v = JSON.stringify(clean(t.selectedOptions[0]?.text, 60));
+    else if (t.type === "file") v = plural(t.files?.length ?? 0, "file");
+    else v = JSON.stringify(clean(t.value, 80));
+    step(did("set", t, ` to ${v}`));
+  };
   const onKey = (e) => {
+    if (e.isTrusted && !tool && typing(e) && e.key === "Enter" && !e.shiftKey) step(did("pressed Enter in", e.composedPath()[0]));
     if (!e.isTrusted || (!tool && typing(e))) return;
     // The shadow root is closed, so composedPath() from window stops at the host.
     const inEditor = !!editing && root.activeElement === area;
@@ -403,6 +531,14 @@
   $(".cancel").addEventListener("click", (e) => e.isTrusted && finish("cancel"));
   undoBtn.addEventListener("click", (e) => e.isTrusted && undo());
   $(".save").addEventListener("click", (e) => e.isTrusted && save());
+  $(".clear").addEventListener("click", (e) => {
+    if (!e.isTrusted) return;
+    since = Date.now();
+    cleared = true;
+    steps.length = 0;
+    counts.console = counts.request = 0;
+    showRec();
+  });
   $(".del").addEventListener("click", (e) => {
     if (!e.isTrusted || !editing) return;
     const { item } = editing;
@@ -418,13 +554,15 @@
     ["pointermove", onMove], ["click", onClick], ["pointerdown", onDown], ["pointerup", onUp],
     ["mousedown", block], ["mouseup", block], ["mousemove", (e) => drag && block(e)],
     ["auxclick", block], ["dblclick", block], ["dragstart", block], ["selectstart", (e) => tool && !ours(e) && e.preventDefault()],
-    ["keydown", onKey],
+    ["keydown", onKey], ["change", onChange],
   ];
   for (const [t, f] of evs) addEventListener(t, f, opts);
 
   const cleanup = () => {
     cancelAnimationFrame(raf);
     for (const [t, f] of evs) removeEventListener(t, f, opts);
+    document.removeEventListener("agentmark:console", onLog);
+    document.removeEventListener("agentmark:request", onLog);
     host.remove();
     document.documentElement.style.cursor = cursor0;
     delete globalThis.__agentmark;
@@ -456,18 +594,78 @@
     const esc = (s) => String(s).replace(/[<&]/g, (c) => (c === "<" ? "&lt;" : "&amp;"));
     (async () => {
       // Two frames, so the page is painted without the toolbar before the capture.
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      // A failed capture still sends the notes.
-      const shot = await api.runtime.sendMessage({ agentmark: "capture" }).catch(() => null);
+      await frames(2);
+      // From the page's own world: the code behind each marked element, and the errors.
+      const targets = items.map((it) => it.el || it.target);
+      targets.forEach((el, i) => el && el.setAttribute("data-agentmark-n", `${el.getAttribute("data-agentmark-n") ?? ""} ${i + 1}`.trim()));
+      const found = await api.runtime.sendMessage({ agentmark: "inspect", since, fromLoad: !cleared }).catch(() => null);
+      targets.forEach((el) => el && el.removeAttribute("data-agentmark-n"));
+      annotation.items.forEach((a, i) => {
+        const src = found?.sources?.[i + 1];
+        if (src) (a.kind === "element" ? a : a.element ?? {}).source = src;
+      });
+      Object.assign(annotation, { steps: [...steps], console: found?.console ?? [], requests: found?.requests ?? [] });
+      // The whole page when asked, or when a mark is out of view; a failed capture still sends the notes.
+      const page = whole.checked || items.some(outOfView) ? await capturePage() : null;
+      const shot = page ? null : await shoot();
+      if (page) annotation.page_h = page.page_h;
       root.querySelector(".layer").style.display = "none";
       toast.innerHTML = "Sending to herdr… If it asks which agent, pick one there.";
       toast.style.display = "block";
       // herdr may ask which agent first, when the view shows more than one.
-      const res = await api.runtime.sendMessage({ agentmark: "send", annotation, dataUrl: shot?.dataUrl }).catch((e) => ({ error: e?.message ?? String(e) }));
-      const what = `${items.length === 1 ? "the note" : `${items.length} notes`}${shot?.dataUrl ? " and the screenshot" : " (no screenshot)"}`;
+      const slices = page?.slices.length ? page.slices : undefined;
+      const res = await api.runtime.sendMessage({ agentmark: "send", annotation, dataUrl: shot ?? undefined, slices }).catch((e) => ({ error: e?.message ?? String(e) }));
+      const what = `${items.length === 1 ? "the note" : `${items.length} notes`}${slices ? " and the whole page" : shot ? " and the screenshot" : " (no screenshot)"}`;
       if (res?.ok) say(`Sent ${what} to <b>${esc(res.agent)}</b>.`, 2500);
       else say(`Not sent: ${esc(res?.error || "no reply")}`, 9000);
     })();
+  };
+
+  const frames = (n) => new Promise((r) => {
+    const f = () => (--n > 0 ? requestAnimationFrame(f) : r());
+    requestAnimationFrame(f);
+  });
+  const shoot = () => api.runtime.sendMessage({ agentmark: "capture" }).then((r) => r?.dataUrl ?? null, () => null);
+  const outOfView = (it) => {
+    const r = screenRect(it);
+    return r.top < 0 || r.top + r.height > innerHeight;
+  };
+  // At most this many screens: the agent reads the page in parts, and very long pages
+  // (endless feeds) have to stop somewhere.
+  const MAX_SCREENS = 10;
+  // Scroll through the page a screen at a time. Fixed and sticky parts (headers, chat
+  // buttons) show in the first screen only, not repeated down the page.
+  const capturePage = async () => {
+    const x0 = scrollX, y0 = scrollY;
+    const pageH = Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0);
+    const slices = [], hidden = [];
+    capturing = true;
+    try {
+      for (let i = 0; i < MAX_SCREENS; i++) {
+        scrollTo({ left: x0, top: i * innerHeight, behavior: "instant" });
+        await frames(2);
+        if (i === 1) hideFixed(hidden);
+        const y = Math.round(scrollY);
+        if (slices.length && y <= slices[slices.length - 1].y) break; // the page ended
+        const dataUrl = await shoot();
+        if (!dataUrl) break;
+        slices.push({ y, data_url: dataUrl });
+        if (y + innerHeight >= pageH) break;
+      }
+    } finally {
+      for (const [el, v, p] of hidden) el.style.setProperty("visibility", v, p);
+      scrollTo({ left: x0, top: y0, behavior: "instant" });
+      capturing = false;
+    }
+    return { slices, page_h: pageH };
+  };
+  const hideFixed = (hidden) => {
+    for (const el of document.body?.querySelectorAll("*") ?? []) {
+      const p = getComputedStyle(el).position;
+      if (p !== "fixed" && p !== "sticky") continue;
+      hidden.push([el, el.style.getPropertyValue("visibility"), el.style.getPropertyPriority("visibility")]);
+      el.style.setProperty("visibility", "hidden", "important");
+    }
   };
 
   globalThis.__agentmark = { cleanup };

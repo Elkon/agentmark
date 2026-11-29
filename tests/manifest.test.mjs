@@ -18,7 +18,7 @@ test("the key pins the Chrome id herdr's native host allows", () => {
 
 test("Firefox gets a background script, the id and no key", () => {
   const f = firefoxManifest(manifest);
-  assert.deepEqual(f.background, { scripts: ["background.js"] });
+  assert.deepEqual(f.background, { scripts: ["inpage.js", "background.js"] });
   assert.equal(f.browser_specific_settings.gecko.id, GECKO_ID);
   assert.equal(GECKO_ID, "agentmark@elkon.github.io");
   assert.deepEqual(f.browser_specific_settings.gecko.data_collection_permissions, { required: ["none"] });

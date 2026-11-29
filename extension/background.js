@@ -3,6 +3,9 @@
 // native host that AgentMark's herdr plugin registers, which puts them in the herdr agent
 // in view; web pages can't reach that host.
 const api = globalThis.browser ?? chrome;
+// Chrome's service worker loads the in-page functions here; Firefox lists inpage.js before
+// this file among its background scripts.
+if (typeof agentmarkInspect === "undefined") importScripts("inpage.js");
 const HOST = "io.github.elkon.agentmark"; // src/setup.rs
 const MENUS = [
   ["annotate", "Annotate for herdr…", ["page", "selection", "link", "image"]],
@@ -50,13 +53,27 @@ async function annotate(tab) {
   try {
     await api.scripting.executeScript({ target: { tabId: tab.id }, files: ["annotate.js"] });
   } catch (e) {
-    badge(tab, { ok: false, error: `can't run on this page: ${e?.message ?? e}` });
+    return badge(tab, { ok: false, error: `can't run on this page: ${e?.message ?? e}` });
+  }
+  // Console errors and failed requests, from now on. Without it the notes still go.
+  api.scripting.executeScript({ target: { tabId: tab.id }, world: "MAIN", func: agentmarkRecord }).catch(() => {});
+}
+
+// Chrome allows two captures a second; a whole page takes several in a row.
+let lastCapture = 0;
+async function capture(windowId) {
+  const wait = lastCapture + 550 - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  try {
+    return await api.tabs.captureVisibleTab(windowId, { format: "png" });
+  } finally {
+    lastCapture = Date.now();
   }
 }
 
 // The right-click sends that need no marks: what to send for each.
 async function grab(kind, tab, info) {
-  if (kind === "screenshot") return { data_url: await api.tabs.captureVisibleTab(tab.windowId, { format: "png" }) };
+  if (kind === "screenshot") return { data_url: await capture(tab.windowId) };
   if (kind === "link") return { text: info.linkUrl };
   if (kind === "selection" && info.selectionText) return { text: info.selectionText };
   const [{ result }] = await api.scripting.executeScript({
@@ -86,14 +103,18 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== api.runtime.id || !sender.tab) return;
   switch (msg?.agentmark) {
     case "capture": // from annotate.js, once its toolbar is hidden
-      api.tabs.captureVisibleTab(sender.tab.windowId, { format: "png" }).then(
+      capture(sender.tab.windowId).then(
         (dataUrl) => reply({ dataUrl }),
         (e) => reply({ error: e?.message ?? String(e) }),
       );
       return true;
-    case "send": { // from annotate.js: the notes, and the screenshot if it was taken
+    case "inspect": // from annotate.js at Send: the marked elements' code, and what went wrong
+      api.scripting.executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId ?? 0] }, world: "MAIN", func: agentmarkInspect, args: [msg.since, msg.fromLoad] })
+        .then(([r]) => reply(r?.result ?? null), () => reply(null));
+      return true;
+    case "send": { // from annotate.js: the notes, and the screenshot (or the whole page's) if taken
       const v = msg.annotation;
-      deliver({ kind: "annotations", url: v.url, title: v.title, annotation: v, data_url: msg.dataUrl ?? undefined }).then(reply);
+      deliver({ kind: "annotations", url: v.url, title: v.title, annotation: v, data_url: msg.dataUrl ?? undefined, slices: msg.slices ?? undefined }).then(reply);
       return true;
     }
   }

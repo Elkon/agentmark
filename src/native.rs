@@ -4,6 +4,7 @@
 
 use crate::R;
 use crate::state::Config;
+use crate::deliver::Shot;
 use crate::{deliver, target};
 use base64::Engine;
 use serde::Deserialize;
@@ -63,9 +64,20 @@ struct Request {
     text: Option<String>,
     #[serde(default)]
     data_url: Option<String>,
-    /// For `annotations`: the extension's result (`{url, title, viewport, items}`).
+    /// For `annotations`: the extension's result (`{url, title, viewport, items, steps,
+    /// console, requests}`).
     #[serde(default)]
     annotation: Option<Value>,
+    /// For `annotations` of the whole page: one screenshot per screen, top to bottom.
+    #[serde(default)]
+    slices: Option<Vec<Slice>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Slice {
+    /// Where the screen starts on the page, in CSS px.
+    y: f64,
+    data_url: String,
 }
 
 fn png_of(data_url: Option<&str>) -> R<Vec<u8>> {
@@ -83,9 +95,14 @@ fn handle(msg: Value, cfg: &Config) -> R<(String, bool)> {
                 return Err("no annotations to send".into());
             }
             // A failed capture still sends the notes.
-            let png = png_of(req.data_url.as_deref()).ok();
+            let shot = match &req.slices {
+                Some(slices) if !slices.is_empty() => {
+                    Some(Shot::Page(slices.iter().map(|s| Ok((s.y, png_of(Some(&s.data_url))?))).collect::<R<Vec<_>>>()?))
+                }
+                _ => png_of(req.data_url.as_deref()).ok().map(Shot::Visible),
+            };
             let (host, agent) = target::resolve()?;
-            let submitted = deliver::annotations(host, &agent, &v, png.as_deref(), cfg)?;
+            let submitted = deliver::annotations(host, &agent, &v, shot, cfg)?;
             Ok((agent, submitted))
         }
         Kind::Screenshot => {

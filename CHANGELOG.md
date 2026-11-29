@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 (2026-11-29)
+
+More for the agent with every note:
+
+- **Where each marked element is in the code**: its component and source file, for React, Vue, Svelte and Angular pages in development and from dev plugins that write the source into the page.
+- **Its main styles** (font, color, background, padding, margin, border, radius, layout) and its test id.
+- **Steps to reproduce**: while AgentMark is open with no tool picked, it records your clicks, what you put in fields (never passwords) and moving to another address.
+- **Console errors and failed requests** since you opened AgentMark, and in Chrome also the requests that failed before.
+- **The whole page**: a new option captures all of it, scrolling through; it's used by itself when a mark is out of view. The agent gets it in parts of two screens.
+
 ## 0.2.1 (2026-11-29)
 
 - Plainer colors: the active tool and Send are light gray, Save dark gray, the hover outline gray; no more orange or green.

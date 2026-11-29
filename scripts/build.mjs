@@ -24,7 +24,7 @@ export const UPDATE_URL = `${RELEASES}/latest/download/updates.json`;
 export function firefoxManifest(m) {
   const f = structuredClone(m);
   delete f.key;
-  f.background = { scripts: ["background.js"] };
+  f.background = { scripts: ["inpage.js", "background.js"] };
   f.browser_specific_settings = {
     gecko: {
       id: GECKO_ID,
