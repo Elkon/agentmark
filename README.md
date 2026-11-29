@@ -1,4 +1,4 @@
-<p align="center"><img src="extension/icons/icon-128.png" alt="" width="72"></p>
+<p align="center"><img src="docs/logo.png" alt="" width="112"></p>
 
 <h1 align="center">AgentMark</h1>
 
