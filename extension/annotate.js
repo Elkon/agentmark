@@ -54,7 +54,7 @@
     * { box-sizing: border-box; font: 13px/1.35 system-ui, -apple-system, sans-serif; }
     .layer { position: fixed; inset: 0; pointer-events: none; }
     svg.ink { position: fixed; inset: 0; width: 100%; height: 100%; overflow: visible; }
-    .hover { position: fixed; display: none; border: 2px solid #f0883e; background: rgba(240,136,62,.12); border-radius: 3px; }
+    .hover { position: fixed; display: none; border: 2px solid #57606a; background: rgba(87,96,106,.10); border-radius: 3px; }
     .mark { position: fixed; border: 2px solid ${INK}; background: rgba(214,51,132,.08); border-radius: 3px; }
     .mark.area { border-style: dashed; background: transparent; border-radius: 0; }
     .badge { position: fixed; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: ${INK}; color: #fff;
@@ -65,11 +65,11 @@
            pointer-events: auto; }
     .toast { position: fixed; top: 10px; right: 10px; max-width: 380px; background: #24292f; color: #fff; padding: 8px 12px;
              border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.35); pointer-events: none; white-space: normal; display: none; }
-    .toast b { color: #f0883e; font-weight: 600; }
+    .toast b { color: #fff; font-weight: 600; }
     .tools { display: flex; flex-direction: column; gap: 2px; }
     .tools button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: transparent; padding: 6px 8px; }
     .tools button:hover { background: #32383f; }
-    .tools button.on { background: #f0883e; color: #1f2328; }
+    .tools button.on { background: #e6edf3; color: #1f2328; }
     .tools .ico { width: 16px; text-align: center; }
     .tools kbd { margin-left: auto; font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; color: #8c959f;
                  border: 1px solid #424a53; border-radius: 4px; padding: 0 5px; }
@@ -78,7 +78,7 @@
     .actions .send { flex: 1; }
     .tip { color: #8c959f; font-size: 12px; line-height: 1.4; }
     button { border: 0; border-radius: 6px; padding: 5px 10px; cursor: pointer; background: #424a53; color: #fff; }
-    button.primary { background: #1f883d; }
+    button.primary { background: #e6edf3; color: #1f2328; font-weight: 600; }
     button:hover { filter: brightness(1.12); }
     button:disabled, button.primary:disabled { background: #424a53; color: #8c959f; cursor: default; filter: none; }
     .edit { position: fixed; width: 340px; background: #fff; color: #1f2328; border-radius: 8px; padding: 8px;
@@ -87,7 +87,7 @@
     textarea { width: 100%; height: 72px; resize: vertical; border: 1px solid #d0d7de; border-radius: 6px; padding: 6px; color: #1f2328; background: #fff; }
     .row { display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; }
     .row button { background: #eaeef2; color: #1f2328; }
-    .row button.primary { background: #1f883d; color: #fff; }
+    .row button.primary { background: #24292f; color: #fff; }
     .hint { color: #8c959f; font-size: 11px; margin-right: auto; align-self: center; }
 `;
   try {

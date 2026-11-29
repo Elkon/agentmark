@@ -36,7 +36,7 @@ async function deliver(msg) {
 
 function badge(tab, res) {
   const ok = res.ok;
-  api.action.setBadgeBackgroundColor({ tabId: tab.id, color: ok ? "#1a7f37" : "#cf222e" });
+  api.action.setBadgeBackgroundColor({ tabId: tab.id, color: ok ? "#24292f" : "#cf222e" });
   api.action.setBadgeText({ tabId: tab.id, text: ok ? "✓" : "!" });
   api.action.setTitle({ tabId: tab.id, title: ok ? `Sent to herdr agent ${res.agent}` : `AgentMark: ${res.error}` });
   setTimeout(() => {

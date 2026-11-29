@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 (2026-11-29)
+
+- Plainer colors: the active tool and Send are light gray, Save dark gray, the hover outline gray; no more orange or green.
+
 ## 0.2.0 (2026-11-29)
 
 AgentMark is now for herdr users: it sends instead of copying, through its own herdr plugin.
