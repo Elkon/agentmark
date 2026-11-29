@@ -1,6 +1,6 @@
 {
   "name": "agentmark",
-  "version": "0.3.2",
+  "version": "0.3.21",
   "private": true,
   "description": "For herdr users: mark up any web page and send it, notes and screenshot, to the herdr agent in view.",
   "license": "MIT",

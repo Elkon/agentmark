@@ -54,6 +54,7 @@ The page stays usable until you pick a tool.
 | Ctrl/Cmd+Enter | Send |
 | Ctrl/Cmd+Z | Undo the last mark |
 | Esc | Close the note, then close AgentMark |
+| Alt+Shift+A | Open AgentMark, or close it if it's open (so does the toolbar icon) |
 
 Clicking the active tool again turns it off. Clicking a number reopens its note.
 

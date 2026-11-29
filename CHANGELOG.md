@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.21 (2026-11-29)
+
+- The toolbar icon and Alt+Shift+A close AgentMark when it's open.
+- No more tips under the toolbar; the buttons still explain themselves on hover.
+
 ## 0.3.2 (2026-11-29)
 
 - **Record** (● in the toolbar, or S): steps are written down only while it's on, not whenever the page is live. Console errors and failed requests are still noted from when AgentMark opens.

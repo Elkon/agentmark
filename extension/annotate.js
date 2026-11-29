@@ -13,7 +13,8 @@
 // can't reach these variables, and only trusted (real) input drives it. Element text is
 // page content; herdr labels it as such in what the agent gets.
 (() => {
-  if (globalThis.__agentmark) return;
+  // Started again (the icon, the shortcut) while open: that closes it.
+  if (globalThis.__agentmark) return globalThis.__agentmark.close();
   const api = globalThis.browser ?? chrome;
   const INK = "#d63384";
   const SVG = "http://www.w3.org/2000/svg";
@@ -146,7 +147,6 @@
     .tools button.on kbd { color: #1f2328; border-color: rgba(31,35,40,.35); }
     .actions { display: flex; gap: 6px; border-top: 1px solid #32383f; padding-top: 8px; }
     .actions .send { flex: 1; }
-    .tip { color: #8c959f; font-size: 12px; line-height: 1.4; }
     .opt { display: flex; align-items: center; gap: 6px; color: #d0d7de; font-size: 12px; cursor: pointer; padding: 0 2px; }
     .opt input { margin: 0; accent-color: #e6edf3; }
     .record { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: transparent; padding: 6px 8px; }
@@ -194,13 +194,12 @@
     <button class="record" title="Write down what you do on the page (clicks, drags, fields, pages) as steps to reproduce, sent with the notes"><span class="dot"></span><span class="rlabel">Record steps</span><kbd>S</kbd></button>
     <label class="opt" title="Scroll through the page and capture all of it, not just what's visible"><input type="checkbox" class="whole">Screenshot the whole page</label>
     <div class="actions"><button class="undo" title="Undo the last mark (Ctrl/Cmd+Z)" disabled>Undo</button><button class="primary send" disabled title="Send notes and screenshot to the herdr agent in view (Ctrl/Cmd+Enter)">Send</button><button class="cancel" title="Close (Esc)">Cancel</button></div>
-    <div class="rec" title="Sent with the notes, so the agent can reproduce what happened"><span class="what"></span><button class="clear" title="Forget the steps and errors recorded so far">Clear</button></div>
-    <div class="tip"></div></div>
+    <div class="rec" title="Sent with the notes, so the agent can reproduce what happened"><span class="what"></span><button class="clear" title="Forget the steps and errors recorded so far">Clear</button></div></div>
   <div class="toast"></div>
   <div class="edit"><div class="head"></div><textarea placeholder="What should change here?"></textarea>
     <div class="row"><span class="hint">Enter saves · Shift+Enter: new line</span><button class="del">Remove</button><button class="primary save">Save</button></div></div>`;
   const $ = (s) => root.querySelector(s);
-  const hover = $(".hover"), marks = $(".marks"), bar = $(".bar"), tip = $(".tip"), sendBtn = $(".send"), undoBtn = $(".undo"), toast = $(".toast");
+  const hover = $(".hover"), marks = $(".marks"), bar = $(".bar"), sendBtn = $(".send"), undoBtn = $(".undo"), toast = $(".toast");
   const whole = $(".whole"), rec = $(".rec"), recWhat = $(".rec .what"), recordBtn = $(".record"), recordLabel = $(".record .rlabel");
   const ink = $("svg.ink"), shapes = $(".shapes");
   const edit = $(".edit"), head = $(".edit .head"), area = $("textarea");
@@ -262,17 +261,8 @@
     document.documentElement.style.cursor = !t || t === "element" ? cursor0 : "crosshair";
     relabel();
   };
-  const HELP = {
-    null: "Pick a tool to start. Until then, the page works as usual.",
-    element: "Click an element, then write what should change.",
-    area: "Drag a box around part of the page.",
-    arrow: "Drag from where to where.",
-    draw: "Draw freehand, then click its number to add a note.",
-    record: "Recording: use the page to show what goes wrong. Press Record again to stop.",
-  };
   const relabel = () => {
     const n = items.length;
-    tip.textContent = HELP[recording && !tool ? "record" : tool] + (n ? " Click a number to edit its note." : "");
     sendBtn.disabled = undoBtn.disabled = n === 0;
     sendBtn.textContent = n ? `Send ${n}` : "Send";
     items.forEach((it, i) => (it.badge.textContent = String(i + 1)));
@@ -727,7 +717,8 @@
     }
   };
 
-  globalThis.__agentmark = { cleanup };
+  // Closing while it sends does nothing: the send finishes, then it closes itself.
+  globalThis.__agentmark = { cleanup, close: () => finish("cancel") };
   setTool(null);
   raf = requestAnimationFrame(tick);
 })();
