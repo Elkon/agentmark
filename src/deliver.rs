@@ -9,9 +9,16 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const SHOTS_KEPT: usize = 40;
-/// A whole page is saved in parts of at most this many screens: one tall image would be
-/// scaled down past reading, or refused (8000 px is a common limit).
-const SCREENS_PER_PART: f64 = 2.0;
+/// A whole page is saved in parts: one tall image would be scaled down past reading, or
+/// refused (8000 px is a common limit). Agents see an image at about 1500-2000 px on its
+/// long side, so a part is two screens of a short window but never more than one of a tall
+/// one: at most this many CSS px, or one screen if that's taller.
+const PART_MAX_CSS: f64 = 1400.0;
+
+/// How tall a part of a whole page is, in CSS px, for a viewport `vh` tall.
+fn part_css(vh: f64) -> f64 {
+    vh.max((2.0 * vh).min(PART_MAX_CSS))
+}
 
 /// What the extension captured with the annotations.
 pub enum Shot {
@@ -43,7 +50,7 @@ pub fn annotations(host: Host, target: &str, v: &Value, shot: Option<Shot>, cfg:
         };
         // Screenshot px per CSS px, whatever the device scale was.
         let scale = img.w as f64 / num(&vp["w"]).max(1.0);
-        let part_h = if whole { (num(&vp["h"]) * SCREENS_PER_PART * scale).max(1.0) as usize } else { img.h };
+        let part_h = if whole { (part_css(num(&vp["h"])) * scale).max(1.0) as usize } else { img.h };
         let mut parts = Vec::new();
         for (top, png) in split(&img, part_h)? {
             let path = herdr::readable_path(host, target, &save_shot_in(&shots_dir(), &png)?)?;
@@ -449,6 +456,13 @@ mod tests {
         // An area far down the page is cut from the stitched image.
         let v = json!({ "viewport": { "w": 100, "h": 50 }, "items": [{ "n": 1, "kind": "area", "rect": { "x": 10, "y": 100, "w": 20, "h": 10 } }] });
         assert_eq!(area_crops(&v, &img, (0.0, 0.0), 2.0).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn whole_page_parts_stay_readable() {
+        assert_eq!(part_css(657.0), 1314.0, "two short screens");
+        assert_eq!(part_css(800.0), 1400.0);
+        assert_eq!(part_css(1626.0), 1626.0, "one tall screen, never two");
     }
 
     #[test]

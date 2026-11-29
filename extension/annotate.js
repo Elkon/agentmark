@@ -60,7 +60,9 @@
     if (pad) out.push(`padding ${pad}`);
     if (mar) out.push(`margin ${mar}`);
     const bw = sides(s, "border-*-width");
-    if (bw) out.push(`border ${bw} ${s.borderTopStyle} ${hex(s.borderTopColor)}`);
+    // Style and color of a side that has a border (often only the bottom one does).
+    const side = ["top", "right", "bottom", "left"].find((d) => s.getPropertyValue(`border-${d}-width`) !== "0px");
+    if (bw) out.push(`border ${bw} ${s.getPropertyValue(`border-${side}-style`)} ${hex(s.getPropertyValue(`border-${side}-color`))}`);
     const rad = s.borderRadius;
     if (rad && rad !== "0px") out.push(`radius ${rad}`);
     if (/flex|grid/.test(s.display)) {

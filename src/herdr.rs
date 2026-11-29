@@ -166,7 +166,7 @@ fn paste_only(target: &str, text: &str) -> R<()> {
     // Show it first (another space or tab).
     drop(run("herdr-app", &["do", "agent.focus", &arg]));
     run("herdr-app", &["do", "pane.focus", &arg])?;
-    let saved = Command::new("pbpaste").output().ok().filter(|o| o.status.success() && !o.stdout.is_empty()).map(|o| o.stdout);
+    let saved = Command::new("pbpaste").env("LANG", UTF8).output().ok().filter(|o| o.status.success() && !o.stdout.is_empty()).map(|o| o.stdout);
     pbcopy(text.as_bytes())?;
     let pasted = run("herdr-app", &["do", "terminal.paste"]);
     // Herdr reads the clipboard asynchronously; give it a moment before restoring.
@@ -177,9 +177,13 @@ fn paste_only(target: &str, text: &str) -> R<()> {
     pasted.map(drop)
 }
 
+/// pbcopy and pbpaste read and write text in the locale's encoding. A browser started from
+/// the Dock gives its native host no LANG, and then they use Mac Roman: "·" became "¬∑".
+const UTF8: &str = "en_US.UTF-8";
+
 fn pbcopy(bytes: &[u8]) -> R<()> {
     use std::io::Write;
-    let mut child = Command::new("pbcopy").stdin(Stdio::piped()).spawn().map_err(|e| format!("cannot run pbcopy: {e}"))?;
+    let mut child = Command::new("pbcopy").env("LANG", UTF8).stdin(Stdio::piped()).spawn().map_err(|e| format!("cannot run pbcopy: {e}"))?;
     child.stdin.take().expect("piped").write_all(bytes)?;
     if !child.wait()?.success() {
         return Err("pbcopy failed".into());

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 (2026-11-29)
+
+- Fixed: in herdr desktop on macOS, text other than plain ASCII (accented letters, "·", "›") arrived garbled, and so did the clipboard AgentMark puts back after pasting. With a browser started from the Dock, pbcopy and pbpaste ran without a UTF-8 locale.
+- A whole page comes in shorter parts when the window is tall, so the agent can still read them.
+- The style line names the border that's there, not the top one.
+
 ## 0.3.0 (2026-11-29)
 
 More for the agent with every note:
@@ -8,7 +14,7 @@ More for the agent with every note:
 - **Its main styles** (font, color, background, padding, margin, border, radius, layout) and its test id.
 - **Steps to reproduce**: while AgentMark is open with no tool picked, it records your clicks, what you put in fields (never passwords) and moving to another address.
 - **Console errors and failed requests** since you opened AgentMark, and in Chrome also the requests that failed before.
-- **The whole page**: a new option captures all of it, scrolling through; it's used by itself when a mark is out of view. The agent gets it in parts of two screens.
+- **The whole page**: a new option captures all of it, scrolling through; it's used by itself when a mark is out of view. The agent gets it in parts it can read: two screens of a short window, one of a tall one.
 
 ## 0.2.1 (2026-11-29)
 
