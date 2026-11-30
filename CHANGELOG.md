@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.3 (2026-11-30)
+
+- The toolbar shows AgentMark's name and logo, with a **⋯** menu.
+- **Review before sending** (in the menu): an **Overview** of what's on screen with the marks, the notes (click one to go to its mark), the steps and the errors; and the **Raw** text the agent will get, as the herdr plugin writes it, colored by what each part is, with Copy.
+- **Settings** (in the menu): what goes with the notes (styles, code, console errors, failed requests, a screenshot of each page while recording), and the plugin's own: send at once, how long screenshots are kept and how much room they take, how much they take now, Delete all.
+- Raw and the plugin's settings need the plugin from this release; with an older one AgentMark says to update it and shows what it hands over instead.
+
 ## 0.4.2 (2026-11-29)
 
 - **Locators**: each marked element comes with one the agent can search for and use in a test, by test id or by role and name (`getByRole("button", { name: "Save", exact: true })`); steps name what they act on the same way (`clicked link "Go to cart"`). CSS paths only for what has no role.

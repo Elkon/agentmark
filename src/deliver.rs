@@ -66,6 +66,25 @@ pub fn annotations(host: Host, target: &str, v: &Value, shot: Option<Shot>, cfg:
     herdr::prompt(host, target, &text, cfg.submit_sends.unwrap_or(false))
 }
 
+/// Where a file goes in a preview: it's written only when the user sends.
+const LATER: &str = "saved when you send";
+
+/// The text `annotations` would put in the agent's input, for the user to read first (the
+/// extension's Review). The screenshots aren't saved yet: their paths are placeholders.
+pub fn preview(v: &Value, whole: bool, cfg: &Config) -> R<String> {
+    let v = with_step_shots(v, &shots_dir(), |p| Ok(p.display().to_string()))?;
+    let saved = Saved { parts: vec![(format!("<screenshot, {LATER}>"), 0.0, 0.0)], whole };
+    let crops: Vec<(u64, String)> = v["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|it| it["kind"] == "area")
+        .filter_map(|it| it["n"].as_u64())
+        .map(|n| (n, format!("<area screenshot, {LATER}>")))
+        .collect();
+    Ok(annotation_prompt(&v, Some(&saved), &crops, cfg.max_chars()))
+}
+
 fn num(x: &Value) -> f64 {
     x.as_f64().unwrap_or(0.0)
 }
@@ -395,6 +414,34 @@ fn with_step_shots(v: &Value, dir: &Path, readable: impl Fn(&Path) -> R<String>)
     Ok(v)
 }
 
+/// The screenshots in `dir`, oldest first: path, size, when written. Only AgentMark's own
+/// files (shot-*.png).
+fn shots_in(dir: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    // Named by time, so sorting by name puts the oldest first.
+    let mut shots: Vec<_> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with("shot-") && n.ends_with(".png")))
+        .filter_map(|e| e.metadata().ok().map(|m| (e.path(), m.len(), m.modified().unwrap_or(UNIX_EPOCH))))
+        .collect();
+    shots.sort();
+    shots
+}
+
+/// How many screenshots there are, and how many bytes they take.
+pub fn shots_usage(dir: &Path) -> (usize, u64) {
+    let shots = shots_in(dir);
+    (shots.len(), shots.iter().map(|s| s.1).sum())
+}
+
+/// Delete every screenshot (Settings, "Delete all").
+pub fn clear_shots(dir: &Path) -> R<()> {
+    for (p, ..) in shots_in(dir) {
+        std::fs::remove_file(p)?;
+    }
+    Ok(())
+}
+
 /// Save a PNG under `dir`, then delete what's too old, and the oldest while they all take
 /// more room than allowed. The new one stays, whatever its size.
 pub fn save_shot_in(dir: &Path, png: &[u8], keep: Keep) -> R<PathBuf> {
@@ -407,13 +454,7 @@ pub fn save_shot_in(dir: &Path, png: &[u8], keep: Keep) -> R<PathBuf> {
     let path = dir.join(format!("shot-{ms:015}.png"));
     std::fs::write(&path, png)?;
     let now = SystemTime::now();
-    // Named by time, so sorting by name puts the oldest first.
-    let mut shots: Vec<(PathBuf, u64, SystemTime)> = std::fs::read_dir(dir)?
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with("shot-") && n.ends_with(".png")))
-        .filter_map(|e| e.metadata().ok().map(|m| (e.path(), m.len(), m.modified().unwrap_or(now))))
-        .collect();
-    shots.sort();
+    let shots = shots_in(dir);
     let mut total: u64 = shots.iter().map(|s| s.1).sum();
     for (p, len, modified) in &shots {
         if *p == path {
@@ -597,6 +638,35 @@ mod tests {
         assert!(w.contains("abc\n[truncated: 3 of 6 chars]"));
         assert!(!w.contains("abcd"));
         assert!(wrap("selection", "u", "", "```rust\nx\n```", 100).contains("\n````\n```rust"));
+    }
+
+    #[test]
+    fn a_preview_is_what_the_agent_gets_with_files_to_come() {
+        let v = json!({
+            "url": "https://x.test/", "title": "", "viewport": { "w": 800, "h": 600, "scroll_x": 0, "scroll_y": 0 },
+            "items": [{ "n": 1, "kind": "area", "comment": "this", "rect": { "x": 1, "y": 2, "w": 30, "h": 40 } }],
+            "steps": [{ "text": "clicked link \"Home\"", "shot": "/etc/passwd" }],
+        });
+        let t = preview(&v, true, &Config::default()).unwrap();
+        assert!(t.contains("Screenshot of the whole page with the user's numbered marks, boxes, arrows and drawings: <screenshot, saved when you send>"));
+        assert!(t.contains("   screenshot of just this area: <area screenshot, saved when you send>\n"));
+        // A step's screenshot outside the shots folder isn't named, here either.
+        assert!(t.contains("  1. clicked link \"Home\"\n"));
+    }
+
+    #[test]
+    fn screenshots_are_counted_and_deleted() {
+        let dir = std::env::temp_dir().join(format!("agentmark-usage-{}", std::process::id()));
+        let keep = Keep { max_age: std::time::Duration::from_secs(3600), max_bytes: u64::MAX };
+        save_shot_in(&dir, b"0123456789", keep).unwrap();
+        save_shot_in(&dir, b"01234", keep).unwrap();
+        std::fs::write(dir.join("notes.txt"), "mine").unwrap();
+        assert_eq!(shots_usage(&dir), (2, 15));
+        clear_shots(&dir).unwrap();
+        assert_eq!(shots_usage(&dir), (0, 0));
+        assert!(dir.join("notes.txt").exists(), "only AgentMark's own files go");
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(shots_usage(&dir), (0, 0));
     }
 
     #[test]

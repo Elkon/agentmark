@@ -9,6 +9,9 @@
 // and drags, fields, navigation) so the agent can reproduce them; inpage.js records console
 // errors and failed requests from when AgentMark opens. Send can capture the whole page, scrolling through it.
 //
+// The menu (⋯) has Review, to read what Send will deliver first (an overview of the marks
+// and notes, and the raw text the agent gets, from the herdr plugin), and Settings.
+//
 // Injected by background.js into the extension's isolated world: the page's own scripts
 // can't reach these variables, and only trusted (real) input drives it. Element text is
 // page content; herdr labels it as such in what the agent gets.
@@ -18,6 +21,12 @@
   const api = globalThis.browser ?? chrome;
   const INK = "#d63384";
   const SVG = "http://www.w3.org/2000/svg";
+  // icons/icon.svg: a speech bubble with a pen.
+  const LOGO = `<svg viewBox="0 0 32 32" aria-hidden="true"><defs><mask id="am-gap" maskUnits="userSpaceOnUse" x="-4" y="-4" width="40" height="40">
+    <rect x="-4" y="-4" width="40" height="40" fill="#fff"/><path transform="translate(8 20.5) rotate(-45)" d="M0 0L7 -3H26V3H7Z" fill="#000" stroke="#000" stroke-width="3.5" stroke-linejoin="round"/></mask></defs>
+    <path mask="url(#am-gap)" d="M5 6h16a3 3 0 0 1 3 3v11a3 3 0 0 1-3 3H13l-5.5 5v-5H5a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3z" fill="none" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>
+    <g fill="#fff" transform="translate(8 20.5) rotate(-45)"><path d="M0 0L2.8 -1.2L2.8 1.2Z"/><path d="M3.8 -1.63L7 -3V3L3.8 1.63Z"/><rect x="8.2" y="-3" width="10.2" height="6"/>
+    <rect x="19.6" y="-3" width="2.2" height="6"/><rect x="23" y="-3" width="3" height="6" rx="1.3"/></g></svg>`;
 
   const selector = (el) => {
     const parts = [];
@@ -231,6 +240,59 @@
     .row button { background: #eaeef2; color: #1f2328; }
     .row button.primary { background: #24292f; color: #fff; }
     .hint { color: #8c959f; font-size: 11px; margin-right: auto; align-self: center; }
+    .top { display: flex; align-items: center; gap: 7px; padding: 0 0 7px 4px; border-bottom: 1px solid #32383f; }
+    .top svg { width: 16px; height: 16px; flex: none; }
+    .top .name { flex: 1; font-weight: 600; color: #e6edf3; }
+    .menu-btn { background: transparent; color: #d0d7de; padding: 1px 7px; font-size: 16px; line-height: 18px; letter-spacing: 1px; }
+    .menu-btn:hover, .menu-btn.on { background: #32383f; filter: none; }
+    .menu { position: absolute; top: 34px; right: 8px; min-width: 180px; white-space: nowrap; display: none; flex-direction: column; gap: 1px; padding: 4px;
+            background: #2d333b; border: 1px solid #424a53; border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.4); z-index: 1; }
+    .menu button { background: transparent; text-align: left; padding: 6px 8px; display: flex; gap: 8px; }
+    .menu button:hover { background: #3b434c; filter: none; }
+    .menu button:disabled { background: transparent; }
+    .menu .ico { width: 16px; text-align: center; color: #8c959f; }
+    .panel { position: fixed; top: 10px; right: 230px; width: min(580px, calc(100vw - 250px)); max-height: calc(100vh - 20px);
+             display: none; flex-direction: column; background: #24292f; color: #e6edf3; border-radius: 10px;
+             box-shadow: 0 8px 28px rgba(0,0,0,.45); pointer-events: auto; overflow: hidden; }
+    .phead { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; border-bottom: 1px solid #32383f; }
+    .ptitle { font-weight: 600; }
+    .tabs { display: flex; background: #161b22; border-radius: 7px; padding: 2px; margin-right: auto; }
+    .tabs button { background: transparent; color: #8c959f; padding: 3px 12px; }
+    .tabs button.on { background: #424a53; color: #fff; }
+    .x { background: transparent; color: #8c959f; padding: 3px 8px; margin-left: auto; }
+    .pbody { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 12px; }
+    .pfoot { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-top: 1px solid #32383f; }
+    .pfoot .info { margin-right: auto; color: #8c959f; font-size: 12px; }
+    .sec { margin: 14px 0 6px; color: #8c959f; font-size: 11px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; }
+    .sec:first-child { margin-top: 2px; }
+    .muted { color: #8c959f; font-size: 12px; }
+    .shot { display: block; width: 100%; height: auto; max-height: 360px; object-fit: contain; border: 1px solid #32383f; border-radius: 6px; background: #161b22; }
+    .note { display: flex; gap: 8px; align-items: flex-start; padding: 6px; border-radius: 6px; cursor: pointer; }
+    .note:hover { background: #32383f; }
+    .num { flex: none; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: ${INK}; color: #fff;
+           font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+    .note .what { color: #8c959f; font-size: 12px; overflow-wrap: anywhere; }
+    .note .txt { color: #fff; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .note .txt.empty { color: #8c959f; font-style: italic; }
+    ol.list, ul.list { margin: 0; padding-left: 24px; }
+    .list li { font-size: 12px; color: #d0d7de; padding: 1px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .list .err { color: #ff7b72; } .list .warn { color: #ffa657; }
+    .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 8px; }
+    .legend span { font-size: 11px; }
+    .legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 2px; background: currentColor; }
+    pre.raw { margin: 0; padding: 10px 12px; background: #161b22; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere;
+              color: #c9d1d9; user-select: text; }
+    pre.raw, pre.raw * { font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
+    pre.raw .t-num { color: #f778ba; font-weight: 700; } pre.raw .t-note { color: #fff; font-weight: 700; }
+    pre.raw .t-sec { color: #fff; font-weight: 700; } .t-el { color: #ffa198; } .t-loc { color: #d2a8ff; } .t-code { color: #ffa657; }
+    .t-text { color: #a5d6ff; } .t-style { color: #56d4dd; } .t-file { color: #79c0ff; text-decoration: underline; }
+    .t-err { color: #ff7b72; } .t-warn { color: #ffa657; } .t-dim { color: #8b949e; } .t-note { color: #fff; }
+    .set { display: flex; align-items: flex-start; gap: 9px; padding: 5px 2px; color: #e6edf3; cursor: pointer; }
+    .set input[type=checkbox] { margin: 2px 0 0; accent-color: #e6edf3; }
+    .set small { display: block; color: #8c959f; font-size: 11px; }
+    .set.plain { cursor: default; align-items: center; flex-wrap: wrap; }
+    input[type=number] { width: 70px; padding: 3px 6px; border: 1px solid #424a53; border-radius: 5px; background: #161b22; color: #fff; }
+    .problem { padding: 8px 10px; border-radius: 6px; background: rgba(207,34,46,.15); color: #ffa198; font-size: 12px; margin-bottom: 8px; }
 `;
   try {
     const sheet = new CSSStyleSheet();
@@ -244,7 +306,9 @@
   root.innerHTML += `  <div class="layer"><svg class="ink"><defs><marker id="hb-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
     <path d="M0 0 L10 5 L0 10 z" fill="${INK}"/></marker></defs><g class="shapes"></g></svg>
     <div class="hover"></div><div class="marks"></div></div>
-  <div class="bar"><div class="tools">
+  <div class="bar"><div class="top">${LOGO}<span class="name">AgentMark</span><button class="menu-btn" title="Menu">⋯</button></div>
+    <div class="menu"><button data-menu="overview"><span class="ico">☰</span>Review before sending</button><button data-menu="settings"><span class="ico">⚙</span>Settings</button></div>
+    <div class="tools">
       <button data-tool="element" title="Click an element"><span class="ico">⬚</span>Element<kbd>E</kbd></button>
       <button data-tool="area" title="Drag a box, sent as its own screenshot"><span class="ico">▭</span>Area<kbd>R</kbd></button>
       <button data-tool="arrow" title="Drag from where to where"><span class="ico">↗</span>Arrow<kbd>A</kbd></button>
@@ -254,6 +318,8 @@
     <label class="opt" title="Scroll through the page and capture all of it, not just what's visible"><input type="checkbox" class="whole">Screenshot the whole page</label>
     <div class="actions"><button class="undo" title="Undo the last mark (Ctrl/Cmd+Z)" disabled>Undo</button><button class="primary send" disabled title="Send notes and screenshot to the herdr agent in view (Ctrl/Cmd+Enter)">Send</button><button class="cancel" title="Close (Esc)">Cancel</button></div>
     <div class="rec" title="Sent with the notes, so the agent can reproduce what happened"><span class="what"></span><button class="clear" title="Forget the steps and errors recorded so far">Clear</button></div></div>
+  <div class="panel"><div class="phead"><span class="ptitle"></span><div class="tabs"><button data-tab="overview">Overview</button><button data-tab="raw">Raw</button></div>
+    <button class="x" title="Close (Esc)">✕</button></div><div class="pbody"></div><div class="pfoot"></div></div>
   <div class="toast"></div>
   <div class="edit"><div class="head"></div><textarea placeholder="What should change here?"></textarea>
     <div class="row"><span class="hint">Enter saves · Shift+Enter: new line</span><button class="del">Remove</button><button class="primary save">Save</button></div></div>`;
@@ -262,6 +328,7 @@
   const whole = $(".whole"), rec = $(".rec"), recWhat = $(".rec .what"), recordBtn = $(".record"), recordLabel = $(".record .rlabel");
   const ink = $("svg.ink"), shapes = $(".shapes");
   const edit = $(".edit"), head = $(".edit .head"), area = $("textarea");
+  const menu = $(".menu"), menuBtn = $(".menu-btn"), panel = $(".panel"), ptitle = $(".ptitle"), tabs = $(".tabs"), pbody = $(".pbody"), pfoot = $(".pfoot");
   document.documentElement.append(host);
 
   /**
@@ -279,6 +346,11 @@
   // What the user does with Record on, and the console errors and failed requests inpage.js
   // hands over as they happen. With Record on they follow the tab to the next page
   // (background.js). Clear starts over.
+  // The user's choices in Settings (what goes with the notes), kept by the browser.
+  const prefs = { styles: true, code: true, console: true, requests: true, pageShots: true };
+  api.storage.local.get("prefs").then((r) => Object.assign(prefs, r?.prefs), () => {});
+  const savePrefs = () => api.storage.local.set({ prefs: { ...prefs } }).catch(() => {});
+
   let cleared = false, lastHref = location.href;
   const steps = [];
   const logs = { console: [], requests: [] };
@@ -324,7 +396,7 @@
   const pageShot = async (entry) => {
     if (steps.filter((s) => s.shot).length >= MAX_PAGE_SHOTS) return;
     await new Promise((r) => setTimeout(r, 800)); // let the page draw
-    if (!recording || finished || capturing || !host.isConnected) return;
+    if (!prefs.pageShots || !recording || finished || capturing || !host.isConnected) return;
     host.style.visibility = "hidden";
     await frames(2);
     const res = await api.runtime.sendMessage({ agentmark: "page-shot" }).catch(() => null);
@@ -576,6 +648,7 @@
   let press = null, skipClick = false;
   const onDown = (e) => {
     if (ours(e)) return;
+    showMenu(false);
     const surface = recording && !tool && e.isTrusted && e.button === 0 && surfaceOf(e);
     press = surface ? { el: surface, at: spot(surface, e) } : null;
     block(e);
@@ -677,13 +750,15 @@
   const onKey = (e) => {
     // The shadow root is closed, so composedPath() from window stops at the host.
     const inEditor = !!editing && root.activeElement === area;
+    // A field of AgentMark's own (Settings): its keys are its own, Esc aside.
+    const inOwnField = !inEditor && ours(e) && /^(INPUT|TEXTAREA|SELECT)$/.test(root.activeElement?.tagName ?? "");
     const mod = e.metaKey || e.ctrlKey;
-    if (e.isTrusted && recording && !tool && !inEditor && !(mod && e.key === "Enter")) {
+    if (e.isTrusted && recording && !tool && !inEditor && !ours(e) && !(mod && e.key === "Enter")) {
       if (!typing(e)) keyStep(e);
       else if (e.key === "Enter" && !e.shiftKey) step(did("pressed Enter in", e.composedPath()[0]));
       return;
     }
-    if (!e.isTrusted || (!tool && typing(e))) return;
+    if (!e.isTrusted || (!tool && typing(e)) || (inOwnField && e.key !== "Escape")) return;
     if (e.key === "Enter" && mod) {
       e.preventDefault();
       if (editing) save();
@@ -693,7 +768,10 @@
       save();
     } else if (e.key === "Escape") {
       e.preventDefault();
-      editing ? discard() : finish("cancel");
+      if (editing) discard();
+      else if (view) closePanel();
+      else if (menu.style.display === "flex") showMenu(false);
+      else finish("cancel");
     } else if (!inEditor && mod && e.key.toLowerCase() === "z") {
       e.preventDefault();
       undo();
@@ -737,6 +815,307 @@
     recordBtn.blur();
     toggleRecord();
   });
+
+  // The menu (⋯) and its panel, left of the toolbar: Review (Overview, Raw) and Settings.
+  // Built with text nodes only: notes and page text never become markup.
+  const h = (tag, cls, ...kids) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    for (const k of kids.flat()) if (k != null && k !== false) n.append(k);
+    return n;
+  };
+  const button = (cls, label, onClick) => {
+    const b = h("button", cls, label);
+    b.addEventListener("click", (e) => e.isTrusted && onClick(e));
+    return b;
+  };
+  const showMenu = (on) => {
+    menu.style.display = on ? "flex" : "none";
+    menuBtn.classList.toggle("on", on);
+    menu.querySelector("[data-menu=overview]").disabled = !sendable();
+  };
+  menuBtn.addEventListener("click", (e) => e.isTrusted && showMenu(menu.style.display !== "flex"));
+  menu.querySelectorAll("button").forEach((b) => b.addEventListener("click", (e) => e.isTrusted && (showMenu(false), openPanel(b.dataset.menu))));
+  root.addEventListener("pointerdown", (e) => {
+    const path = e.composedPath();
+    if (!path.includes(menu) && !path.includes(menuBtn)) showMenu(false);
+  });
+  tabs.querySelectorAll("button").forEach((b) => b.addEventListener("click", (e) => e.isTrusted && openPanel(b.dataset.tab)));
+  $(".x").addEventListener("click", (e) => e.isTrusted && closePanel());
+
+  let view = null; // "overview" | "raw" | "settings" while the panel is open
+  let panelToken = 0; // a panel still loading when another opens leaves it alone
+  const openPanel = (v) => {
+    if (editing) save();
+    view = v;
+    const token = ++panelToken;
+    const review = v !== "settings";
+    ptitle.textContent = review ? "Review" : "Settings";
+    tabs.style.display = review ? "flex" : "none";
+    tabs.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.tab === v));
+    pbody.replaceChildren();
+    pfoot.replaceChildren();
+    panel.style.display = "flex";
+    pbody.scrollTop = 0;
+    ({ overview, raw, settings })[v](token);
+  };
+  const closePanel = () => {
+    view = null;
+    panelToken++;
+    panel.style.display = "none";
+  };
+  const current = (token, v) => token === panelToken && view === v && !finished;
+  const reviewFoot = (extra = []) => {
+    const n = items.length;
+    pfoot.append(
+      h("span", "info", wantsWholePage() ? "Send captures the whole page" : "Send captures what's on screen"),
+      ...extra,
+      button("", "Close", closePanel),
+      button("primary", n ? `Send ${n}` : "Send", () => (closePanel(), sendable() && finish("send"))),
+    );
+  };
+
+  // What an item points at, in a few words.
+  const itemWhat = (it) => {
+    const d = it.kind === "element" ? it.info : it.info.element;
+    const t = d && clean(d.text || d.name, 70);
+    const el = d ? `<${d.tag}${d.id ? "#" + d.id : ""}>${t ? " " + t : ""}` : "";
+    return it.kind === "element" ? el : `${TITLES[it.kind]}${el ? " → " + el : ""}`;
+  };
+  // From a note in Review to its mark: scrolled into view, its note open.
+  const goTo = (it) => {
+    closePanel();
+    const r = screenRect(it);
+    if (r.top < 0 || r.top + r.height > innerHeight) scrollBy({ top: r.top - innerHeight / 3, behavior: "instant" });
+    requestAnimationFrame(() => openEditor(it, false));
+  };
+  // What's on screen with the marks, the controls out of the way, as a canvas: a data: URL
+  // image would be refused on pages whose CSP leaves out data: for images.
+  const snapshot = async () => {
+    const hide = [bar, panel, edit, hover];
+    const was = hide.map((n) => n.style.visibility);
+    hide.forEach((n) => (n.style.visibility = "hidden"));
+    await frames(2);
+    const url = await shoot();
+    hide.forEach((n, i) => (n.style.visibility = was[i]));
+    if (!url) return null;
+    try {
+      const bin = atob(url.slice(url.indexOf(",") + 1));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const img = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+      const c = h("canvas", "shot");
+      Object.assign(c, { width: img.width, height: img.height });
+      c.getContext("2d").drawImage(img, 0, 0);
+      return c;
+    } catch {
+      return null;
+    }
+  };
+  const turnedOff = () => h("div", "muted", "Not sent: turned off in Settings.");
+  // Review, Overview: the page with the marks, each note with what it points at (a click
+  // goes to it), and what was recorded.
+  const overview = async (token) => {
+    const shotBox = h("div", "", h("div", "muted", "Taking a picture of the page…"));
+    pbody.append(h("div", "sec", "On screen now"), shotBox);
+    const off = items.filter(outOfView).map((it) => items.indexOf(it) + 1);
+    if (off.length) pbody.append(h("div", "muted", `${off.length === 1 ? "Mark" : "Marks"} ${off.join(", ")} ${off.length === 1 ? "is" : "are"} off screen, so Send captures the whole page.`));
+    if (items.length) {
+      pbody.append(h("div", "sec", `Notes (${items.length})`));
+      items.forEach((it, i) => {
+        const note = it.comment || (needsNote(it) ? "(no note)" : "(no note: the mark says it)");
+        const row = h("div", "note", h("span", "num", String(i + 1)), h("div", "", h("div", it.comment ? "txt" : "txt empty", note), h("div", "what", itemWhat(it))));
+        row.title = "Show it on the page and edit the note";
+        row.addEventListener("click", (e) => e.isTrusted && goTo(it));
+        pbody.append(row);
+      });
+    }
+    if (steps.length) {
+      pbody.append(h("div", "sec", `Recorded steps (${steps.length})`),
+        h("ol", "list", steps.map((s) => h("li", "", s.text, s.shot ? h("span", "muted", "  · screenshot") : null))));
+    }
+    if (logs.console.length) {
+      pbody.append(h("div", "sec", `Console errors and warnings (${logs.console.length})`));
+      pbody.append(prefs.console
+        ? h("ul", "list", groupConsole(logs.console).map((c) => h("li", c.level === "warn" ? "warn" : "err", `${c.level}${c.count > 1 ? ` (x${c.count})` : ""}: ${c.text.split("\n")[0]}`)))
+        : turnedOff());
+    }
+    if (logs.requests.length) {
+      const { near, elsewhere } = groupRequests(logs.requests);
+      pbody.append(h("div", "sec", `Failed requests (${logs.requests.length})`));
+      if (!prefs.requests) pbody.append(turnedOff());
+      else {
+        pbody.append(h("ul", "list", near.map((r) => h("li", "", `${r.method ? r.method + " " : ""}${r.url} → `, h("span", "err", r.status ? String(r.status) : "failed"), `${r.what ? " " + r.what : ""}${r.count > 1 ? ` (x${r.count})` : ""}`))));
+        const n = elsewhere.reduce((a, o) => a + o.count, 0);
+        if (n) pbody.append(h("div", "muted", `Left out: ${n} to other sites (${elsewhere.slice(0, 4).map((o) => o.host).join(", ")}${elsewhere.length > 4 ? ", …" : ""}).`));
+      }
+    }
+    reviewFoot();
+    const canvas = await snapshot();
+    if (!current(token, "overview")) return;
+    shotBox.replaceChildren(canvas ?? h("div", "muted", "No picture: the browser didn't allow a screenshot of this page."));
+  };
+
+  // Review, Raw: the text the agent gets, as the herdr plugin writes it, colored by what each
+  // part is. Screenshot files are named once Send saves them.
+  const LEGEND = [["t-note", "Your notes"], ["t-el", "Element"], ["t-loc", "Locator"], ["t-code", "Code"], ["t-style", "Style"],
+    ["t-text", "Page text"], ["t-file", "Files"], ["t-err", "Errors"], ["t-dim", "Details"]];
+  const span = (cls, text) => h("span", cls, text);
+  // Screenshot paths and "quoted" page text, in a run of text.
+  const inline = (text, base = "") => {
+    const out = [];
+    let last = 0;
+    const plain = (t) => t && out.push(base ? span(base, t) : t);
+    for (const m of text.matchAll(/(\/[^\s()"]+\.png|<[^<>]*saved when you send>)|("(?:[^"\\]|\\.)*")/g)) {
+      plain(text.slice(last, m.index));
+      out.push(span(m[1] ? "t-file" : "t-text", m[0]));
+      last = m.index + m[0].length;
+    }
+    plain(text.slice(last));
+    return out;
+  };
+  const FIELDS = /^   (element at its center|pointing at|element|locator|code|text|style): (.*)$/;
+  const FIELD_CLASS = { locator: "t-loc", code: "t-code", text: "t-text", style: "t-style" };
+  // Follows the layout of annotation_prompt in src/deliver.rs.
+  const colorize = (text) => {
+    const pre = h("pre", "raw");
+    let sec = "head", level = "t-err";
+    for (const line of text.replace(/\n$/, "").split("\n")) {
+      let m, out;
+      if (line.startsWith("[AgentMark]")) out = [span("t-num", "[AgentMark]"), span("t-sec", line.slice(11))];
+      else if (/^Steps the user took/.test(line)) (sec = "steps"), (out = [span("t-sec", line)]);
+      else if (/^Console errors/.test(line)) (sec = "console"), (out = [span("t-sec", line)]);
+      else if (/^Failed requests/.test(line)) (sec = "requests"), (out = [span("t-sec", line)]);
+      else if (/^\(page px include scroll/.test(line)) out = [span("t-dim", line)];
+      else if ((m = /^(\d+)\. (.*)$/.exec(line)) && (sec === "head" || sec === "notes")) {
+        sec = "notes";
+        out = [span("t-num", `${m[1]}.`), " ", span(m[2] === "(no note)" ? "t-dim" : "t-note", m[2])];
+      } else if (sec === "head") out = inline(line, "t-dim");
+      else if (sec === "notes" && (m = FIELDS.exec(line))) {
+        const [, label, value] = m;
+        const i = value.indexOf("  selector: ");
+        const v = FIELD_CLASS[label] ? [span(FIELD_CLASS[label], value)] : i < 0 ? [span("t-el", value)] : [span("t-el", value.slice(0, i)), span("t-dim", value.slice(i))];
+        out = ["   ", span("t-dim", `${label}: `), ...v];
+      } else if (sec === "notes" && /^   (at x=|area the user boxed|arrow drawn|freehand drawing|screenshot of just this area)/.test(line)) out = inline(line, "t-dim");
+      else if (sec === "notes" && line.startsWith("   ")) out = [span("t-note", line)]; // a note's next lines
+      else if (sec === "steps" && (m = /^(\s+\d+\. )(.*)$/.exec(line))) out = [span("t-dim", m[1]), ...inline(m[2])];
+      else if (sec === "console") {
+        if ((m = /^ {2}(\w+)/.exec(line))) level = m[1] === "warn" ? "t-warn" : "t-err";
+        out = [span(level, line)];
+      } else if (sec === "requests" && (m = /^(.*?)( -> )(\S+)(.*)$/.exec(line))) out = [m[1], span("t-dim", m[2]), span("t-err", m[3]), span("t-dim", m[4])];
+      else if (sec === "requests") out = [span("t-dim", line)];
+      else out = [line];
+      pre.append(...out, "\n");
+    }
+    return pre;
+  };
+  // What the extension hands the plugin, when the plugin can't write the text: JSON, colored.
+  const jsonView = (v) => {
+    const pre = h("pre", "raw");
+    const text = JSON.stringify(v, null, 2);
+    let last = 0;
+    for (const m of text.matchAll(/("(?:[^"\\]|\\.)*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/g)) {
+      pre.append(text.slice(last, m.index), span(m[2] ? "t-loc" : m[1] ? "t-text" : m[3] ? "t-style" : "t-code", m[0]));
+      last = m.index + m[0].length;
+    }
+    pre.append(text.slice(last));
+    return pre;
+  };
+  const tooOld = (res) => /unknown variant/i.test(res?.error ?? "");
+  const native = (msg) => api.runtime.sendMessage({ agentmark: "native", ...msg }).catch((e) => ({ ok: false, error: e?.message ?? String(e) }));
+  const raw = async (token) => {
+    pbody.append(h("div", "muted", "Asking herdr for the text the agent will get…"));
+    const annotation = await collect();
+    const res = await native({ kind: "preview", annotation, whole: wantsWholePage() });
+    if (!current(token, "raw")) return;
+    pbody.replaceChildren();
+    let text, pre;
+    if (res?.ok && typeof res.text === "string") {
+      text = res.text;
+      pre = colorize(text);
+      pbody.append(h("div", "legend", LEGEND.map(([c, l]) => span(c, l))), pre);
+    } else {
+      text = JSON.stringify(annotation, null, 2);
+      pre = jsonView(annotation);
+      pbody.append(h("div", "problem", tooOld(res)
+        ? "AgentMark's herdr plugin is older than this extension and can't write the text here: update it (herdr plugin install Elkon/agentmark). Meanwhile, this is what the extension hands it:"
+        : `herdr didn't answer (${res?.error || "no reply"}). This is what the extension hands it:`), pre);
+    }
+    const copy = button("", "Copy", async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        copy.textContent = "Copied";
+      } catch {
+        // Not allowed here (a page served over http): select it for Cmd/Ctrl+C.
+        const r = document.createRange();
+        r.selectNodeContents(pre);
+        getSelection().removeAllRanges();
+        getSelection().addRange(r);
+        copy.textContent = "Selected: press Cmd/Ctrl+C";
+      }
+    });
+    reviewFoot([copy]);
+  };
+
+  // Settings: what goes with the notes (kept by the browser), and the herdr plugin's own
+  // (its config.toml).
+  const settings = async (token) => {
+    const check = (on, label, help, change) => {
+      const box = h("input");
+      box.type = "checkbox";
+      box.checked = on;
+      box.addEventListener("change", () => change(box.checked));
+      return h("label", "set", box, h("span", "", label, help ? h("small", "", help) : null));
+    };
+    const pref = (key, label, help) => check(!!prefs[key], label, help, (on) => ((prefs[key] = on), savePrefs()));
+    const herdrBox = h("div", "", h("div", "muted", "Asking herdr…"));
+    pbody.append(
+      h("div", "sec", "Sent with your notes"),
+      pref("styles", "Element styles", "Font, colors, spacing, borders, layout"),
+      pref("code", "Where it is in the code", "Component and file, when the page runs in development (React, Vue, Svelte, Angular)"),
+      pref("console", "Console errors and warnings"),
+      pref("requests", "Failed requests"),
+      pref("pageShots", "A screenshot of each page while recording"),
+      h("div", "sec", "herdr"),
+      herdrBox,
+    );
+    pfoot.append(h("span", "info", `AgentMark ${api.runtime.getManifest().version} · saved as you change them`), button("", "Close", closePanel));
+    const show = (res) => {
+      if (!current(token, "settings")) return;
+      herdrBox.replaceChildren();
+      if (!res?.ok) {
+        return herdrBox.append(h("div", "problem", tooOld(res)
+          ? "AgentMark's herdr plugin is older than this extension: update it (herdr plugin install Elkon/agentmark) to change these here."
+          : `herdr didn't answer: ${res?.error || "no reply"}`));
+      }
+      const st = res.settings, shots = res.shots;
+      const number = (key, min, max) => {
+        const i = h("input");
+        Object.assign(i, { type: "number", min, max, value: st[key] });
+        i.addEventListener("change", () => {
+          const n = Math.round(Number(i.value));
+          if (n >= min && n <= max) native({ kind: "settings", set: { [key]: n } }).then(show);
+          else i.value = st[key];
+        });
+        return i;
+      };
+      const size = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.ceil(b / 1024)} KB`);
+      let armed = false;
+      const del = button("", "Delete all", () => {
+        if (!armed) return (armed = true), (del.textContent = `Delete ${plural(shots.count, "file")}?`);
+        native({ kind: "settings", clearShots: true }).then(show);
+      });
+      del.disabled = !shots.count;
+      herdrBox.append(
+        check(!!st.submit_sends, "Send at once", "Off: on herdr desktop (macOS) it waits in the agent's input, for you to add to it and press Enter",
+          (on) => native({ kind: "settings", set: { submit_sends: on } }).then(show)),
+        h("div", "set plain", "Keep screenshots for", number("shots_keep_days", 1, 3650), "days, at most", number("shots_max_mb", 10, 100000), "MB"),
+        h("div", "set plain", shots.count ? `Screenshots now: ${size(shots.bytes)} in ${plural(shots.count, "file")}` : "No screenshots kept now", del),
+        h("div", "muted", String(shots.dir ?? "")),
+      );
+    };
+    show(await native({ kind: "settings" }));
+  };
 
   const opts = { capture: true };
   // Pointer events drive it: blocking pointerdown stops the page's compatibility mouse
@@ -798,33 +1177,15 @@
     }
     if (how === "cancel") return cleanup();
     // Keep the marks on screen for the screenshot; hide the controls.
-    bar.style.display = "none";
-    edit.style.display = "none";
-    hover.style.display = "none";
+    for (const n of [bar, edit, hover, panel]) n.style.display = "none";
     document.documentElement.style.cursor = cursor0;
-    const annotation = {
-      url: location.href,
-      title: document.title,
-      viewport: { w: innerWidth, h: innerHeight, scroll_x: Math.round(scrollX), scroll_y: Math.round(scrollY) },
-      items: items.map((it, i) => ({ n: i + 1, comment: it.comment, ...it.info })),
-    };
     const esc = (s) => String(s).replace(/[<&]/g, (c) => (c === "<" ? "&lt;" : "&amp;"));
     (async () => {
       // Two frames, so the page is painted without the toolbar before the capture.
       await frames(2);
-      // From the page's own world: the code behind each marked element, and the errors.
-      const targets = items.map((it) => it.el || it.target);
-      targets.forEach((el, i) => el && el.setAttribute("data-agentmark-n", `${el.getAttribute("data-agentmark-n") ?? ""} ${i + 1}`.trim()));
-      const found = await api.runtime.sendMessage({ agentmark: "inspect", fromLoad: !cleared }).catch(() => null);
-      targets.forEach((el) => el && el.removeAttribute("data-agentmark-n"));
-      annotation.items.forEach((a, i) => {
-        const src = found?.sources?.[i + 1];
-        if (src) (a.kind === "element" ? a : a.element ?? {}).source = src;
-      });
-      const requests = groupRequests([...(found?.early ?? []), ...logs.requests]);
-      Object.assign(annotation, { steps: [...steps], console: groupConsole(logs.console), requests: requests.near, requests_elsewhere: requests.elsewhere });
+      const annotation = await collect();
       // The whole page when asked, or when a mark is out of view; a failed capture still sends the notes.
-      const page = whole.checked || items.some(outOfView) ? await capturePage() : null;
+      const page = wantsWholePage() ? await capturePage() : null;
       const shot = page ? null : await shoot();
       if (page) annotation.page_h = page.page_h;
       root.querySelector(".layer").style.display = "none";
@@ -839,6 +1200,36 @@
       else say(`Not sent: ${esc(res?.error || "no reply")}`, 9000);
     })();
   };
+
+  // What Send delivers but the screenshot (Review shows it too): the marks and notes, where
+  // each element is in the page's code, the recording, minus what Settings turned off.
+  const collect = async () => {
+    const annotation = {
+      url: location.href,
+      title: document.title,
+      viewport: { w: innerWidth, h: innerHeight, scroll_x: Math.round(scrollX), scroll_y: Math.round(scrollY) },
+      items: items.map((it, i) => ({ n: i + 1, comment: it.comment, ...JSON.parse(JSON.stringify(it.info)) })),
+    };
+    if (!prefs.styles) for (const a of annotation.items) [a, a.element].forEach((d) => d && delete d.style);
+    let found = null;
+    if (prefs.code || prefs.requests) {
+      // From the page's own world: the code behind each marked element, and early failures.
+      const targets = items.map((it) => it.el || it.target);
+      targets.forEach((el, i) => el && el.setAttribute("data-agentmark-n", `${el.getAttribute("data-agentmark-n") ?? ""} ${i + 1}`.trim()));
+      found = await api.runtime.sendMessage({ agentmark: "inspect", fromLoad: !cleared && prefs.requests }).catch(() => null);
+      targets.forEach((el) => el && el.removeAttribute("data-agentmark-n"));
+    }
+    if (prefs.code) {
+      annotation.items.forEach((a, i) => {
+        const src = found?.sources?.[i + 1];
+        if (src) (a.kind === "element" ? a : a.element ?? {}).source = src;
+      });
+    }
+    const requests = prefs.requests ? groupRequests([...(found?.early ?? []), ...logs.requests]) : { near: [], elsewhere: [] };
+    return Object.assign(annotation, { steps: steps.map((s) => ({ ...s })), console: prefs.console ? groupConsole(logs.console) : [], requests: requests.near, requests_elsewhere: requests.elsewhere });
+  };
+  // Send captures the whole page when asked, or when a mark is out of view.
+  const wantsWholePage = () => whole.checked || items.some(outOfView);
 
   // A message repeated in a row is one line with a count.
   const groupConsole = (list) => {

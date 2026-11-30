@@ -5,7 +5,7 @@
 use crate::R;
 use crate::state::Config;
 use crate::deliver::Shot;
-use crate::{deliver, target};
+use crate::{deliver, state, target};
 use base64::Engine;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -50,6 +50,11 @@ enum Kind {
     Annotations,
     /// A screenshot to keep for a recording's step; the reply names the file.
     Shot,
+    /// The text `annotations` would deliver, to read before sending; delivers nothing.
+    Preview,
+    /// The plugin's settings and how much room the screenshots take; with `set`, change
+    /// them; with `clear_shots`, delete the screenshots.
+    Settings,
     Screenshot,
     Selection,
     Link,
@@ -59,6 +64,7 @@ enum Kind {
 #[derive(Debug, Deserialize)]
 struct Request {
     kind: Kind,
+    #[serde(default)]
     url: String,
     #[serde(default)]
     title: String,
@@ -73,6 +79,14 @@ struct Request {
     /// For `annotations` of the whole page: one screenshot per screen, top to bottom.
     #[serde(default)]
     slices: Option<Vec<Slice>>,
+    /// For `preview`: whether Send will capture the whole page.
+    #[serde(default)]
+    whole: bool,
+    /// For `settings`: the ones to change.
+    #[serde(default)]
+    set: Option<Value>,
+    #[serde(default)]
+    clear_shots: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -90,18 +104,38 @@ fn png_of(data_url: Option<&str>) -> R<Vec<u8>> {
 /// Check the request, find the agent, deliver. Returns the reply.
 fn handle(msg: Value, cfg: &Config) -> R<Value> {
     let req: Request = serde_json::from_value(msg).map_err(|e| format!("bad request from the extension: {e}"))?;
-    if let Kind::Shot = req.kind {
-        let path = deliver::page_shot(&png_of(req.data_url.as_deref())?, cfg)?;
-        return Ok(json!({ "ok": true, "path": path }));
+    match req.kind {
+        Kind::Shot => {
+            let path = deliver::page_shot(&png_of(req.data_url.as_deref())?, cfg)?;
+            return Ok(json!({ "ok": true, "path": path }));
+        }
+        Kind::Preview => {
+            let v = req.annotation.ok_or("preview without data")?;
+            return Ok(json!({ "ok": true, "text": deliver::preview(&v, req.whole, cfg)? }));
+        }
+        Kind::Settings => return settings(&req),
+        _ => {}
     }
     let (agent, submitted) = deliver_to_agent(req, cfg)?;
     Ok(json!({ "ok": true, "agent": agent, "submitted": submitted }))
 }
 
+fn settings(req: &Request) -> R<Value> {
+    if let Some(set) = &req.set {
+        state::save_settings(set)?;
+    }
+    let dir = deliver::shots_dir();
+    if req.clear_shots {
+        deliver::clear_shots(&dir)?;
+    }
+    let (count, bytes) = deliver::shots_usage(&dir);
+    Ok(json!({ "ok": true, "settings": Config::load()?.settings(), "shots": { "count": count, "bytes": bytes, "dir": dir } }))
+}
+
 /// Returns the agent and whether it was submitted.
 fn deliver_to_agent(req: Request, cfg: &Config) -> R<(String, bool)> {
     match req.kind {
-        Kind::Shot => Err("not a delivery".into()),
+        Kind::Shot | Kind::Preview | Kind::Settings => Err("not a delivery".into()),
         Kind::Annotations => {
             let v = req.annotation.ok_or("annotations without data")?;
             // Marks, or a recording with no marks.

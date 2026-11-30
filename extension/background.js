@@ -147,6 +147,11 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
       api.scripting.executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId ?? 0] }, world: "MAIN", func: agentmarkInspect, args: [msg.fromLoad] })
         .then(([r]) => reply(r?.result ?? null), () => reply(null));
       return true;
+    case "native": // from annotate.js: the text Send would deliver (Review), the plugin's settings
+      if (msg.kind !== "preview" && msg.kind !== "settings") return;
+      api.runtime.sendNativeMessage(HOST, { kind: msg.kind, url: sender.tab.url ?? "", annotation: msg.annotation, whole: msg.whole, set: msg.set, clear_shots: msg.clearShots })
+        .then((res) => reply(res ?? { ok: false, error: "no reply from herdr" }), (e) => reply({ ok: false, error: explain(e) }));
+      return true;
     case "send": { // from annotate.js: the notes, and the screenshot (or the whole page's) if taken
       const v = msg.annotation;
       deliver({ kind: "annotations", url: v.url, title: v.title, annotation: v, data_url: msg.dataUrl ?? undefined, slices: msg.slices ?? undefined }).then(reply);

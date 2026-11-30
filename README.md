@@ -54,7 +54,7 @@ The page stays usable until you pick a tool.
 |---|---|
 | Ctrl/Cmd+Enter | Send |
 | Ctrl/Cmd+Z | Undo the last mark |
-| Esc | Close the note, then close AgentMark |
+| Esc | Close the note or the panel, then close AgentMark |
 | Alt+Shift+A | Open AgentMark, or close it if it's open (so does the toolbar icon) |
 
 Clicking the active tool again turns it off. Clicking a number reopens its note.
@@ -85,6 +85,15 @@ So: open AgentMark, Record, do what breaks the page, mark what's wrong if you li
 
 Tick **Screenshot the whole page** to capture all of it, not only what's on screen; AgentMark also does it by itself when a mark is out of view.
 It scrolls through the page and back, showing fixed headers only at the top. The agent gets the page in parts it can read: two screens of a short window, one of a tall one. It stops after ten screens.
+
+### Review before sending
+
+The **⋯** menu next to the name opens **Review**:
+
+- **Overview**: what's on screen with your marks, then each note with what it points at (click one to go to its mark and edit it), the recorded steps, console errors and failed requests.
+- **Raw**: the exact text the agent will get, written by the herdr plugin, colored by what each part is: your notes, the element, its locator, code, style, page text, files, errors. **Copy** copies it. Screenshot paths are filled in when you send.
+
+You can send from there too.
 
 ### What the agent receives
 
@@ -191,7 +200,12 @@ On Chrome, install the extension from the release zip: the host accepts only the
 
 ## Settings
 
-`~/.config/herdr/plugins/config/agentmark/config.toml`, optional:
+**⋯ → Settings** in the toolbar:
+
+- what goes with your notes: element styles, where it is in the code, console errors, failed requests, a screenshot of each page while recording (all on by default; kept by the browser);
+- the herdr plugin's own: send at once, how long screenshots are kept and how much room they may take, how much they take now, with **Delete all**.
+
+The plugin's settings live in `~/.config/herdr/plugins/config/agentmark/config.toml`, which you can also edit by hand:
 
 ```toml
 submit_sends = true   # submit right away instead of leaving the text in the prompt (herdr desktop, macOS)
@@ -214,7 +228,7 @@ AgentMark asks for access to all websites so that a recording can follow you to 
 |---|---|
 | `activeTab` | Running on the current tab, only after you open AgentMark there |
 | Access to all websites | Carrying a recording on to the next page in that tab |
-| `storage` | Keeping a recording in memory between the pages of a tab, until it ends |
+| `storage` | Keeping a recording in memory between the pages of a tab, until it ends; your Settings |
 | `scripting` | Drawing the toolbar and the marks; reading code locations, console errors and failed requests on that tab |
 | `contextMenus` | **Annotate for herdr…** and the **Send … to herdr** items |
 | `nativeMessaging` | Handing notes and screenshot to the local plugin |
