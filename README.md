@@ -53,6 +53,7 @@ The page stays usable until you pick a tool.
 | Key | Action |
 |---|---|
 | Ctrl/Cmd+Enter | Send |
+| P | Send a screenshot of the whole page |
 | Ctrl/Cmd+Z | Undo the last mark |
 | Esc | Close the note or the panel, then close AgentMark |
 | Alt+Shift+A | Open AgentMark, or close it if it's open (so does the toolbar icon) |
@@ -84,7 +85,7 @@ So: open AgentMark, Record, do what breaks the page, mark what's wrong if you li
 ### The whole page
 
 Tick **Screenshot the whole page** to capture all of it, not only what's on screen; AgentMark also does it by itself when a mark is out of view.
-With it ticked, **Send** works with nothing marked too: the agent gets just the screenshot of the page.
+**📷 Send screenshot** (key P) sends the whole page right away, with nothing marked or written: the agent gets just the screenshot. Marks and notes, if there are any, go with it.
 It scrolls through the page and back, showing fixed headers only at the top. The agent gets the page in parts it can read: two screens of a short window, one of a tall one. It stops after ten screens.
 
 ### Review before sending

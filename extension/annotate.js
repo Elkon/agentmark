@@ -218,7 +218,11 @@
     .opt { display: flex; align-items: center; gap: 6px; color: #d0d7de; font-size: 12px; cursor: pointer; padding: 0 2px; }
     .opt input { margin: 0; accent-color: #e6edf3; }
     .record { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: transparent; padding: 6px 8px; }
-    .record:hover { background: #32383f; }
+    .record:hover, .snap:hover { background: #32383f; }
+    .snap { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: transparent; padding: 6px 8px; }
+    .snap .ico { width: 16px; text-align: center; }
+    .snap kbd { margin-left: auto; font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; color: #8c959f;
+                border: 1px solid #424a53; border-radius: 4px; padding: 0 5px; }
     .record .dot { width: 10px; height: 10px; border-radius: 50%; background: #cf222e; margin: 0 3px; }
     .record.on { background: rgba(207,34,46,.18); }
     .record.on .dot { border-radius: 2px; animation: rec 1.2s ease-in-out infinite; }
@@ -315,6 +319,7 @@
       <button data-tool="draw" title="Draw freehand"><span class="ico">✎</span>Draw<kbd>D</kbd></button>
     </div>
     <button class="record" title="Write down what you do on the page (clicks, drags, fields, pages) as steps to reproduce, sent with the notes"><span class="dot"></span><span class="rlabel">Record steps</span><kbd>S</kbd></button>
+    <button class="snap" title="Send a screenshot of the whole page now, with nothing else needed (marks and notes go with it, if any)"><span class="ico">📷</span>Send screenshot<kbd>P</kbd></button>
     <label class="opt" title="Scroll through the page and capture all of it, not just what's visible"><input type="checkbox" class="whole">Screenshot the whole page</label>
     <div class="actions"><button class="undo" title="Undo the last mark (Ctrl/Cmd+Z)" disabled>Undo</button><button class="primary send" disabled title="Send notes and screenshot to the herdr agent in view (Ctrl/Cmd+Enter)">Send</button><button class="cancel" title="Close (Esc)">Cancel</button></div>
     <div class="rec" title="Sent with the notes, so the agent can reproduce what happened"><span class="what"></span><button class="clear" title="Forget the steps and errors recorded so far">Clear</button></div></div>
@@ -365,10 +370,8 @@
     canSend();
   };
   // Marks, recorded steps, or just the whole page: any one is worth sending.
-  const sendable = () => items.length > 0 || steps.length > 0 || whole.checked;
+  const sendable = () => items.length > 0 || steps.length > 0;
   const canSend = () => (sendBtn.disabled = !sendable());
-  // Ticking "whole page" with nothing marked sends just the screenshot.
-  whole.addEventListener("change", canSend);
   // The recording, for the next page; null when there's none.
   const sync = () => api.runtime.sendMessage({ agentmark: "rec-sync", state: recording ? { steps, console: logs.console, requests: logs.requests } : null }).catch(() => {});
   const keep = (list, x, max) => {
@@ -775,6 +778,9 @@
     } else if (!inEditor && mod && e.key.toLowerCase() === "z") {
       e.preventDefault();
       undo();
+    } else if (!inEditor && !mod && !e.altKey && e.key.toLowerCase() === "p") {
+      e.preventDefault();
+      finish("shot");
     } else if (!inEditor && !mod && !e.altKey && e.key.toLowerCase() === "s") {
       e.preventDefault();
       toggleRecord();
@@ -789,6 +795,8 @@
   };
   sendBtn.addEventListener("click", (e) => e.isTrusted && (save(), sendable() && finish("send")));
   $(".cancel").addEventListener("click", (e) => e.isTrusted && finish("cancel"));
+  // The screenshot alone: always the whole page, whether or not anything is marked.
+  $(".snap").addEventListener("click", (e) => e.isTrusted && (save(), finish("shot")));
   undoBtn.addEventListener("click", (e) => e.isTrusted && undo());
   $(".save").addEventListener("click", (e) => e.isTrusted && save());
   $(".clear").addEventListener("click", (e) => {
@@ -1185,7 +1193,7 @@
       await frames(2);
       const annotation = await collect();
       // The whole page when asked, or when a mark is out of view; a failed capture still sends the notes.
-      const page = wantsWholePage() ? await capturePage() : null;
+      const page = how === "shot" || wantsWholePage() ? await capturePage() : null;
       const shot = page ? null : await shoot();
       if (page) annotation.page_h = page.page_h;
       root.querySelector(".layer").style.display = "none";

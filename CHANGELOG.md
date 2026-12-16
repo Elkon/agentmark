@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.5 (2026-12-16)
+
+- **📷 Send screenshot** (key **P**): its own button, sends the whole page right away, with nothing marked or written; marks and notes go with it if there are any.
+- **Screenshot the whole page** stays as the option for Send; Send needs a mark or recorded steps again.
+
 ## 0.4.4 (2026-12-16)
 
 - **Just the page**: tick **Screenshot the whole page** and Send, with nothing marked; the agent gets only the screenshot.
