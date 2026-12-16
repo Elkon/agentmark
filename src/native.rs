@@ -138,11 +138,8 @@ fn deliver_to_agent(req: Request, cfg: &Config) -> R<(String, bool)> {
         Kind::Shot | Kind::Preview | Kind::Settings => Err("not a delivery".into()),
         Kind::Annotations => {
             let v = req.annotation.ok_or("annotations without data")?;
-            // Marks, or a recording with no marks.
+            // Marks, a recording, or just the screenshot.
             let empty = |k: &str| v[k].as_array().is_none_or(Vec::is_empty);
-            if empty("items") && empty("steps") {
-                return Err("no annotations or recorded steps to send".into());
-            }
             // A failed capture still sends the notes.
             let shot = match &req.slices {
                 Some(slices) if !slices.is_empty() => {
@@ -150,6 +147,9 @@ fn deliver_to_agent(req: Request, cfg: &Config) -> R<(String, bool)> {
                 }
                 _ => png_of(req.data_url.as_deref()).ok().map(Shot::Visible),
             };
+            if empty("items") && empty("steps") && shot.is_none() {
+                return Err("no screenshot, annotations or recorded steps to send".into());
+            }
             let (host, agent) = target::resolve()?;
             let submitted = deliver::annotations(host, &agent, &v, shot, cfg)?;
             Ok((agent, submitted))
@@ -245,6 +245,6 @@ mod tests {
         let e = handle(json!({ "kind": "cookies", "url": "u" }), &Config::default()).unwrap_err();
         assert!(e.to_string().contains("bad request"));
         let e = handle(json!({ "kind": "annotations", "url": "u", "annotation": { "items": [] } }), &Config::default()).unwrap_err();
-        assert!(e.to_string().contains("no annotations or recorded steps"));
+        assert!(e.to_string().contains("no screenshot, annotations or recorded steps"));
     }
 }

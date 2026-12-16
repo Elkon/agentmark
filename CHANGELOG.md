@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.4 (2026-12-16)
+
+- **Just the page**: tick **Screenshot the whole page** and Send, with nothing marked; the agent gets only the screenshot.
+- **An element without a note**: a clicked element stays when its note is empty, and goes to the agent as `(no note)` with all its details. Notes are optional everywhere.
+- Sending just the screenshot needs the plugin from this release.
+
 ## 0.4.3 (2026-11-30)
 
 - The toolbar shows AgentMark's name and logo, with a **⋯** menu.

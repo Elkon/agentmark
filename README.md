@@ -20,7 +20,7 @@ Mark up a web page and send notes plus screenshot to the coding agent you have o
 
 ## What it does
 
-Click elements, box areas, draw arrows or scribble, and write a note on each. **Send** puts all of it in the agent's prompt.
+Click elements, box areas, draw arrows or scribble, and write a note on each, or none: a marked element alone says "this one". **Send** puts all of it in the agent's prompt.
 The agent gets the notes as text and the screenshot as a file, so it can see the page and know exactly which elements you mean.
 
 <picture>
@@ -84,6 +84,7 @@ So: open AgentMark, Record, do what breaks the page, mark what's wrong if you li
 ### The whole page
 
 Tick **Screenshot the whole page** to capture all of it, not only what's on screen; AgentMark also does it by itself when a mark is out of view.
+With it ticked, **Send** works with nothing marked too: the agent gets just the screenshot of the page.
 It scrolls through the page and back, showing fixed headers only at the top. The agent gets the page in parts it can read: two screens of a short window, one of a tall one. It stops after ten screens.
 
 ### Review before sending

@@ -364,9 +364,11 @@
     recWhat.textContent = `Recorded: ${parts.join(" · ")}`;
     canSend();
   };
-  // Marks or recorded steps: either one is worth sending.
-  const sendable = () => items.length > 0 || steps.length > 0;
+  // Marks, recorded steps, or just the whole page: any one is worth sending.
+  const sendable = () => items.length > 0 || steps.length > 0 || whole.checked;
   const canSend = () => (sendBtn.disabled = !sendable());
+  // Ticking "whole page" with nothing marked sends just the screenshot.
+  whole.addEventListener("change", canSend);
   // The recording, for the next page; null when there's none.
   const sync = () => api.runtime.sendMessage({ agentmark: "rec-sync", state: recording ? { steps, console: logs.console, requests: logs.requests } : null }).catch(() => {});
   const keep = (list, x, max) => {
@@ -499,7 +501,7 @@
     const el = item.kind === "element" ? d : d.element;
     const what = el ? `<${el.tag}${el.id ? "#" + el.id : ""}> ${el.text || el.name}` : "";
     head.textContent = item.kind === "element" ? `${n} · ${what}` : `${n} · ${TITLES[item.kind]}${what ? " → " + what : ""}`;
-    area.placeholder = item.kind === "element" || item.kind === "area" ? "What should change here?" : "Note (optional)";
+    area.placeholder = "Note (optional)";
     area.value = item.comment;
     edit.style.display = "block";
     placeEditor(screenRect(item));
@@ -517,21 +519,19 @@
     item.badge.remove();
     relabel();
   };
-  // An element with no note says nothing; a box, an arrow or a drawing still does.
-  const needsNote = (item) => item.kind === "element";
+  // A note is optional: an element alone says "this one", like a box or an arrow.
   const save = () => {
     if (!editing) return;
     const { item } = editing;
     item.comment = area.value.trim();
     closeEditor();
-    if (!item.comment && needsNote(item)) remove(item);
     relabel();
   };
   const discard = () => {
     if (!editing) return;
     const { item, fresh } = editing;
     closeEditor();
-    if (fresh || (!item.comment && needsNote(item))) remove(item);
+    if (fresh) remove(item);
   };
   const add = (kind, info, extra) => {
     const badge = document.createElement("div");
@@ -923,7 +923,7 @@
     if (items.length) {
       pbody.append(h("div", "sec", `Notes (${items.length})`));
       items.forEach((it, i) => {
-        const note = it.comment || (needsNote(it) ? "(no note)" : "(no note: the mark says it)");
+        const note = it.comment || "(no note: the mark says it)";
         const row = h("div", "note", h("span", "num", String(i + 1)), h("div", "", h("div", it.comment ? "txt" : "txt empty", note), h("div", "what", itemWhat(it))));
         row.title = "Show it on the page and edit the note";
         row.addEventListener("click", (e) => e.isTrusted && goTo(it));
@@ -1194,8 +1194,9 @@
       // herdr may ask which agent first, when the view shows more than one.
       const slices = page?.slices.length ? page.slices : undefined;
       const res = await api.runtime.sendMessage({ agentmark: "send", annotation, dataUrl: shot ?? undefined, slices }).catch((e) => ({ error: e?.message ?? String(e) }));
-      const notes = items.length ? (items.length === 1 ? "the note" : `${items.length} notes`) : plural(annotation.steps.length, "recorded step");
-      const what = `${notes}${slices ? " and the whole page" : shot ? " and the screenshot" : " (no screenshot)"}`;
+      const notes = items.length ? (items.length === 1 ? "the mark" : `${items.length} marks`) : annotation.steps.length ? plural(annotation.steps.length, "recorded step") : "";
+      const pic = slices ? "the whole page" : shot ? "the screenshot" : "";
+      const what = notes && pic ? `${notes} and ${pic}` : notes ? `${notes} (no screenshot)` : pic || "nothing";
       if (res?.ok) say(`Sent ${what} to <b>${esc(res.agent)}</b>.`, 2500);
       else say(`Not sent: ${esc(res?.error || "no reply")}`, 9000);
     })();
